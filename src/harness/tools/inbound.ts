@@ -26,6 +26,7 @@ import { awaitPageTool, withoutSiteSuffix } from './action-tools.js';
 import { rememberReportToken } from './report.js';
 import { waitForModelContext } from './source.js';
 import type { ModelContext, ModelContextToolInfo } from '../../types.js';
+import { pageHref } from '../visitor.js';
 
 /** The action to open on: its `@id`. */
 export const HANDOFF_PARAM = 'nxis_handoff';
@@ -136,7 +137,7 @@ export function handoffUrl(pageUrl: string, actionId: string, intent?: string, r
 export function takeInboundHandoff(
   opts: { href?: string; replace?: (href: string) => void } = {},
 ): InboundHandoff | null {
-  const href = opts.href ?? (typeof location !== 'undefined' ? location.href : '');
+  const href = opts.href ?? pageHref();
   const handoff = href ? readInboundHandoff(href) : null;
   if (!handoff) return null;
   const replace =

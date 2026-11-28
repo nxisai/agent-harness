@@ -13,6 +13,7 @@
 import { entityLabel, nameOf, prop, readableType, SPEC, typesOf, type AccessState } from './entity.js';
 import { targetUrl } from './cta.js';
 import { RENDERER_SPEC } from './renderer-spec.js';
+import { visitorNow } from './visitor.js';
 
 type Obj = Record<string, unknown>;
 
@@ -145,7 +146,7 @@ function whenOf(record: Obj, opts: EventOptions, inner?: { zoned: boolean }): (E
   if (!s) return undefined;
   const e0 = dateOf(record, 'endDate');
   const e = e0 && e0.at >= s.at ? e0 : undefined;
-  const thisYear = (opts.now ?? new Date()).getFullYear();
+  const thisYear = (opts.now ?? visitorNow()).getFullYear();
   const showYear = !inner && (s.y !== thisYear || (!!e && e.y !== thisYear));
   // Ending in the small hours of the next day is still one night out.
   const overnight = !!e && !sameDay(s, e) && e.hasTime && e.at - s.at < 86400000 && e.hh < 6;
@@ -251,7 +252,7 @@ const offersOf = (record: unknown): Obj[] => list(prop(record, 'offers')).filter
  * lowest, sold out (every offer SoldOut), or not on sale yet (every open offer's `validFrom` ahead). No offers is
  * unknown, never free.
  */
-export function eventAccess(record: Obj, now: Date = new Date()): EventAccess | undefined {
+export function eventAccess(record: Obj, now: Date = visitorNow()): EventAccess | undefined {
   if (yes(prop(record, 'isAccessibleForFree'))) return { state: 'free', label: SPEC.access.free };
   const offers = offersOf(record);
   if (!offers.length) return undefined;
@@ -429,7 +430,7 @@ const names = (xs: EventRef[]) => (xs.length > 3 ? [...xs.slice(0, 2), { label: 
  * who's on; its access; its parts and what it's part of. Tickets only while it is on as planned and ahead.
  */
 export function eventCard(record: Obj, opts: EventOptions = {}): EventCard {
-  const now = opts.now ?? new Date();
+  const now = opts.now ?? visitorNow();
   const type = typesOf(record)[0] ?? '';
   const statusKey = STATUS_OF[short(String(first(prop(record, 'eventStatus')) ?? ''))];
   const w = whenOf(record, opts);

@@ -21,6 +21,7 @@ import type { CardButton, CardCtas, OpenAction } from '../harness/cta.js';
 import { RENDERER_SPEC } from '../harness/renderer-spec.js';
 import { openWay } from '../harness/tools/open-target.js';
 import type { CiteView } from './result-pick.js';
+import { pageHref } from '../harness/visitor.js';
 
 /** Where links may go. */
 export interface LinkPolicy {
@@ -35,7 +36,7 @@ export interface LinkPolicy {
 /** Video sites a cited video's Watch may link out to, when the site hosts its videos there. */
 const VIDEO_HOSTS = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be', 'vimeo.com', 'player.vimeo.com']);
 
-const here = (p: LinkPolicy): string | undefined => p.here ?? (typeof location === 'undefined' ? undefined : location.href);
+const here = (p: LinkPolicy): string | undefined => p.here ?? (pageHref() || undefined);
 
 /**
  * A link's address, when it may be drawn: http(s) on the page's own origin or one it allows (https only for

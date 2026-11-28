@@ -23,6 +23,7 @@ import type {
   ModelContext,
   ModelContextContent,
 } from '../../types.js';
+import { visitorNow } from '../visitor.js';
 
 interface RemoteTool {
   name: string;
@@ -146,7 +147,7 @@ const TOOL_OVERRIDES: Record<string, ToolOverride> = {
 };
 
 /** Today as the model is told it, on the visitor's clock: `Monday, 2026-11-16`. */
-export function todayLine(now: Date = new Date()): string {
+export function todayLine(now: Date = visitorNow()): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${now.toLocaleDateString('en-US', { weekday: 'long' })}, ${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }

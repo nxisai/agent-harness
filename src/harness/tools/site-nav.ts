@@ -21,6 +21,7 @@ import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import type { McpServerInfo, ModelContext, ModelContextTool } from '../../types.js';
 import { queryTypedRecords, samePage } from './site-actions.js';
 import type { SitePage } from './site-pages.js';
+import { pageHref } from '../visitor.js';
 
 const SCHEMA_NS = 'https://schema.org/';
 const CACHE_TTL_MS = 10 * 60 * 1000;
@@ -395,7 +396,7 @@ export function buildPageLinksTool(nav: SiteNav, opts: PageLinksOptions = {}): M
         content: [
           {
             type: 'text',
-            text: describeNav(filled, opts.href?.() ?? (typeof location === 'undefined' ? '' : location.href)),
+            text: describeNav(filled, opts.href?.() ?? pageHref()),
           },
         ],
       };

@@ -8,6 +8,7 @@
  * @module
  */
 import { archetype, deref, durationSeconds as seconds, idIndex, mediaKind, nameOf, prop, typesOf } from './entity.js';
+import { pageHref } from './visitor.js';
 
 type Obj = Record<string, unknown>;
 
@@ -312,7 +313,7 @@ export function mediaOf(record: unknown, opts: Parameters<typeof playableOf>[1] 
   return { images: imagesOf(record, opts.here), ...(play ? { play } : {}) };
 }
 
-const here = (opts: { here?: string }): string | undefined => opts.here ?? (typeof location === 'undefined' ? undefined : location.href);
+const here = (opts: { here?: string }): string | undefined => opts.here ?? (pageHref() || undefined);
 
 /** Hosts whose media failed to play here this session (a Content-Security-Policy, an error, a stall); the player
  * (src/media/sources.ts) writes them. */

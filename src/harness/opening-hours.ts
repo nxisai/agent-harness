@@ -7,6 +7,7 @@
  * @module
  */
 import { clock, type OpenStatus } from './records.js';
+import { visitorNow } from './visitor.js';
 
 /** Open ranges per weekday ("HH:MM" to "HH:MM", the business's local time), its zone, and dates it is closed. */
 export interface OpeningHours {
@@ -56,7 +57,7 @@ function wall(now: Date, timeZone: string): { date: string; day: number; at: num
 const addDays = (date: string, n: number) => new Date(Date.parse(`${date}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 /** Open or not at `now` by these hours, in their zone: "Open now · until 6pm", "Opens 7am", "Opens Mon 7am". */
-export function hoursStatus(h: OpeningHours, now: Date = new Date()): OpenStatus {
+export function hoursStatus(h: OpeningHours, now: Date = visitorNow()): OpenStatus {
   const w = wall(now, h.timeZone);
   const spans = (d: number, date: string) => (h.closed?.includes(date) ? [] : (h.weekly[DAYS[d]] ?? []).map(([a, b]) => [mins(a), mins(b)] as [number, number]));
   const current = spans(w.day, w.date).find(([o, c]) => w.at >= o && w.at < c);

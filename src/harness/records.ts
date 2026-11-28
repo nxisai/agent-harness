@@ -13,6 +13,7 @@
  */
 import type { ModelContextToolResponse } from '../types.js';
 import { readableType, typeOf } from './entity.js';
+import { visitorNow } from './visitor.js';
 
 type Obj = Record<string, unknown>;
 
@@ -140,7 +141,7 @@ export interface OpenStatus {
  *
  * @returns Null when the record states no hours this can read.
  */
-export function openStatus(entity: Obj, now: Date = new Date()): OpenStatus | null {
+export function openStatus(entity: Obj, now: Date = visitorNow()): OpenStatus | null {
   const week = weekOf(entity);
   if (!week) return null;
   const always = week.every((spans) => spans.some(([o, c]) => o === 0 && c >= 23 * 60 + 59));
@@ -232,7 +233,7 @@ const str = (v: unknown): string => (v == null ? '' : String(Array.isArray(v) ? 
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : v == null ? [] : [v]);
 
 /** A schema.org record as plain facts. */
-export function recordFacts(entity: Obj, now: Date = new Date()): RecordFacts {
+export function recordFacts(entity: Obj, now: Date = visitorNow()): RecordFacts {
   const name = str(entity.name ?? entity.title ?? entity.headline) || 'This result';
   const rating = isObj(entity.aggregateRating) ? Number(entity.aggregateRating.ratingValue) : NaN;
   const count = isObj(entity.aggregateRating) ? Number(entity.aggregateRating.reviewCount ?? entity.aggregateRating.ratingCount) : NaN;

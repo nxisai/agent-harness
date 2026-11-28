@@ -1440,6 +1440,8 @@ export class AgentHarness {
         text,
         isError: !!res?.isError,
         count: countRecords(res, text),
+        ...(res?.structuredContent ? { structuredContent: res.structuredContent as Record<string, unknown> } : {}),
+        ...((res as { _meta?: Record<string, unknown> } | undefined)?._meta ? { meta: (res as { _meta?: Record<string, unknown> })._meta } : {}),
       });
 
       if (res?.isError) {

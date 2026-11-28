@@ -13,6 +13,7 @@
  */
 import { samePage } from './site-actions.js';
 import type { AgentStep } from '../steps.js';
+import { pageHref } from '../visitor.js';
 
 /** A confirmed call waiting for its page to load. */
 export interface PendingAction {
@@ -141,7 +142,7 @@ export function takePendingAction(href?: string, opts: PendingOptions = {}): Pen
     return null;
   }
 
-  const here = href ?? (typeof location === 'undefined' ? undefined : location.href);
+  const here = href ?? (pageHref() || undefined);
   if (!samePage(pending.pageUrl, here)) return null;
 
   clearPendingAction(opts);
@@ -225,7 +226,7 @@ export function takePendingVisit(href?: string, opts: PendingOptions = {}): Pend
     drop();
     return null;
   }
-  const here = href ?? (typeof location === 'undefined' ? undefined : location.href);
+  const here = href ?? (pageHref() || undefined);
   if (!samePage(visit.pageUrl, here)) return null;
   drop();
   return visit;

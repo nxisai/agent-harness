@@ -7,6 +7,7 @@
  * @module
  */
 import { newMessageId, type A2AMessage, type A2APart } from './a2a.js';
+import { pageHref, pageIsSet } from '../harness/visitor.js';
 
 /** The extension's URI, announced in `A2A-Extensions` and on every part it adds. */
 export const HANDOFF_EXTENSION = 'https://nxis.ai/a2a/handoff/v1';
@@ -177,11 +178,14 @@ export interface EnvelopeInput {
 /** The envelope for a handoff, with its consent record filled from what is actually sent. */
 export function buildEnvelope(input: EnvelopeInput): HandoffEnvelope {
   const doc = typeof document === 'undefined' ? undefined : document;
-  const page = input.page ?? {
-    url: cleanPageUrl(doc?.location?.href ?? ''),
-    title: doc?.title ?? '',
-    entity: pageEntity(doc),
-  };
+  // A page the host set (Studio's "page" option) is named by its address alone: the document is the host's.
+  const page = input.page ?? (pageIsSet()
+    ? { url: cleanPageUrl(pageHref()), title: '' }
+    : {
+        url: cleanPageUrl(doc?.location?.href ?? ''),
+        title: doc?.title ?? '',
+        entity: pageEntity(doc),
+      });
   if (!page.entity) delete page.entity;
   const envelope: HandoffEnvelope = {
     reason: input.reason.trim(),

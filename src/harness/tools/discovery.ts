@@ -61,8 +61,11 @@ async function resolveServerCardUrl(): Promise<string> {
  * A failure is never kept: the next page looks again.
  *
  * @param opts.storage - Where the server is kept. Defaults to `sessionStorage`; null disables.
+ * @param opts.serverCard - A server card the host names (Agent Studio, on the dashboard, names the site's), in place
+ *   of the page's own catalogs. Not kept: the host already knows it.
  */
-export async function discoverMcpServer(opts: { storage?: Storage | null } = {}): Promise<McpServerInfo> {
+export async function discoverMcpServer(opts: { storage?: Storage | null; serverCard?: string } = {}): Promise<McpServerInfo> {
+  if (opts.serverCard) return findServer(opts.serverCard);
   const storage = opts.storage === undefined ? sessionStore() : opts.storage;
   const kept = readSession<McpServerInfo>(storage, SERVER_CACHE_KEY);
   if (kept?.endpoint) return kept;
@@ -71,8 +74,8 @@ export async function discoverMcpServer(opts: { storage?: Storage | null } = {})
   return info;
 }
 
-async function findServer(): Promise<McpServerInfo> {
-  const cardUrl = await resolveServerCardUrl();
+async function findServer(serverCard?: string): Promise<McpServerInfo> {
+  const cardUrl = serverCard || (await resolveServerCardUrl());
   const card = await fetchJson<ServerCard>(cardUrl);
 
   const remote = card.remotes?.find((r) => r.type === 'streamable-http') ?? card.remotes?.[0];

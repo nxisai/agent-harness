@@ -17,6 +17,7 @@
  */
 import { samePage } from './site-actions.js';
 import { savePendingVisit } from './pending-action.js';
+import { navigateTo } from '../visitor.js';
 
 /** How a target opens from here. */
 export type OpenWay = 'in-place' | 'same-site' | 'new-tab';
@@ -65,6 +66,6 @@ export function openTarget(url: string, label: string, opts: OpenTargetOptions =
   }
   // A move within the page reloads nothing, so there is no visit to carry over.
   if (way === 'same-site') savePendingVisit({ pageUrl: url, label, conversationId: opts.conversationId }, { storage: opts.storage });
-  (opts.navigate ?? ((u) => location.assign(u)))(url);
+  (opts.navigate ?? ((u) => navigateTo(u)))(url);
   return way;
 }

@@ -82,7 +82,7 @@ import {
 import { citeCards, resultsAnswer, RESULTS_ANSWER_CSS, syncPlayButtons, type AnswerCard, type AnswerHandlers } from './result-pick.js';
 import { allowedLink, anchor, citeViews, linkNodes, REMOTE_ANSWER_CSS, withoutNote, type LinkPolicy } from './remote-answer.js';
 import type { LocalSource } from './sources.js';
-import { extensionPart, readCard, type HandoffAnswer } from '../handoff/envelope.js';
+import { buildEnvelope, extensionPart, readCard, type HandoffAnswer } from '../handoff/envelope.js';
 import type { SurfaceAction, SurfaceEntry } from '../a2ui/steps.js';
 // Types only: a target's step surfaces are a lazy chunk, loaded with the first reply that has one (see _steps).
 import type { Surfaces } from './surfaces.js';
@@ -149,6 +149,7 @@ import {
   type AgentTheme,
 } from './config.js';
 import type { JsonSchema, ModelContextToolInfo, ModelContextToolResponse } from '../types.js';
+import { onVisitorPage, pageHref, setVisitorNow, setVisitorPage } from '../harness/visitor.js';
 
 // Prefixed keys so state never collides with other Nxis examples on the same origin.
 const PROFILE_KEY = 'nxis-listings-agent-profile';
@@ -754,6 +755,8 @@ export class NxisAgent extends HTMLElement {
   }
 
   connectedCallback(): void {
+    // The visitor's clock and page (Agent Studio's options), before anything reads them.
+    this._applyVisitor();
     this.shadowRoot!.innerHTML = this._template();
     this._applyIdentity();
     this._applyTheme();
@@ -952,6 +955,14 @@ export class NxisAgent extends HTMLElement {
 
   disconnectedCallback(): void {
     document.removeEventListener('pointerdown', this._onOutsidePress);
+    // The page's clock and page return to the real ones when the element that set them goes.
+    this._offVisitorPage?.();
+    this._offVisitorPage = null;
+    if (this._setVisitor) {
+      setVisitorNow(null);
+      setVisitorPage(null);
+      this._setVisitor = false;
+    }
     this._narrow?.removeEventListener?.('change', this._paintModeBtn);
     // Moved or removed: nothing left on screen to keep in step with the journal.
     this._offJourney?.();
@@ -972,6 +983,22 @@ export class NxisAgent extends HTMLElement {
   /** Programmatic open (used by pages that dock the agent full-page). */
   open(): void {
     this._open();
+  }
+
+  /**
+   * Send `text` as the visitor, as typing it and pressing send would: through the same checks, to the assistant or
+   * to the target a conversation is handed to. A host with its own input (Agent Studio) uses it. Does nothing while
+   * a turn is running or the input is off (a `contained` preview without `allow-input`).
+   */
+  async ask(text: string): Promise<void> {
+    if (!this._els?.input || !String(text ?? '').trim()) return;
+    this._els.input.value = String(text);
+    await this._onSend();
+  }
+
+  /** Start a new conversation, as the header's New conversation does. */
+  newConversation(): void {
+    this._els?.newchat?.click();
   }
 
   /**
@@ -1958,6 +1985,27 @@ export class NxisAgent extends HTMLElement {
       return;
     }
 
+    // Starting with a specialist (`start-with`, Agent Studio): a new conversation's first message goes to it.
+    const first = this.startWith;
+    if (first && this._handoff && this._activeId && !this._handoff.session(this._activeId) && conv && !conv.items.some((it) => it.kind === 'msg' && it.role === 'assistant')) {
+      if (await this._g!.input(goal, conv.messages, this._renderer())) return;
+      const target = (await this._handoff.targets()).find((t) => t.name === first);
+      if (target) {
+        try {
+          await this._handoff.start(
+            this._activeId,
+            target.name,
+            buildEnvelope({ target: target.name, reason: 'The visitor started here', summary: goal, conversationId: this._activeId }),
+          );
+        } catch (err) {
+          const why = this._handoff.session(this._activeId)?.error ?? String((err as Error)?.message || err);
+          this._appendHandoffItem(this._activeId, { kind: 'handoff', text: why, tone: 'error' });
+        }
+        return;
+      }
+      console.warn(`[nxis] start-with: ${first} isn't one of the relay's targets; the assistant answers instead`);
+    }
+
     // A card still waiting for its button (a Hand over or Send offer) is stale once the visitor moves on: it goes
     // inert, and the model reads that nothing was sent, so a typed "yes" is never taken as the press.
     const live = this._live;
@@ -2071,7 +2119,9 @@ export class NxisAgent extends HTMLElement {
         this._saveConversations();
         this._scroll();
       },
-      trace: ({ tool, args, text, isError, count }) => {
+      trace: ({ tool, args, text, isError, count, structuredContent, meta }) => {
+        // To the host that asked for steps (Agent Studio): the call, and what came back as the tool gave it.
+        this._step({ kind: 'tool', name: tool.name, args, isError, ...(count !== undefined ? { count } : {}), ...(structuredContent ? { structuredContent } : {}), ...(meta ? { meta } : {}) });
         // Not recorded at all when debugging is off. See the `debug` getter.
         if (!this.debug) return;
         const item: Extract<ThreadItem, { kind: 'trace' }> = {
@@ -2136,6 +2186,7 @@ export class NxisAgent extends HTMLElement {
       onAction(String(name), ctx);
     });
     if (!mounted) return null;
+    this._step({ kind: 'a2ui', surface: 'prompt' });
 
     this._els.thread.appendChild(wrap);
     this._formEl = wrap;
@@ -2695,6 +2746,7 @@ export class NxisAgent extends HTMLElement {
       args,
     );
 
+    this._step({ kind: 'a2ui', surface: 'form', tool: tool.name });
     const mounted = mountSurface(surfaceHost, messages, (event: any) => {
       const name = event?.event?.name ?? event?.name;
       if (name === 'nxis.cancel') {
@@ -3290,7 +3342,7 @@ export class NxisAgent extends HTMLElement {
       handoffUrl,
       report: reportPageOpen,
       remember: rememberReportToken,
-      here: () => location.href,
+      here: () => pageHref(),
     };
   }
 
@@ -3347,6 +3399,7 @@ export class NxisAgent extends HTMLElement {
         ? emitMediaSurface(item.note, episodes, 'results', canPlay)
         : emitCardsSurface(item.note, this._toA2uiCards(item.cards));
       let mounted: MountedSurface | null = null;
+      this._step({ kind: 'a2ui', surface: 'results', cards: item.cards.length });
       mounted = mountSurface(wrap, messages, (event: any) => {
         const name = event?.event?.name ?? event?.name ?? '';
         const ctx = (event?.event?.context ?? event?.context ?? {}) as Record<string, unknown>;
@@ -4078,7 +4131,8 @@ export class NxisAgent extends HTMLElement {
       if (this._els?.thread) this._paintHandoffBar();
       return;
     }
-    const controller = new HandoffController(next);
+    // The element's request headers (Agent Studio's session) go to the relay too.
+    const controller = new HandoffController(this._requestHeaders ? { ...next, headers: { ...(next.headers ?? {}), ...this._requestHeaders } } : next);
     const listener = (e: Event) => this._onHandoffEvent((e as CustomEvent<HandoffEvent>).detail);
     controller.addEventListener('handoff', listener);
     this._offHandoff = () => controller.removeEventListener('handoff', listener);
@@ -4124,7 +4178,9 @@ export class NxisAgent extends HTMLElement {
   /** What a handoff reported, into the conversation it belongs to. */
   private _onHandoffEvent(e: HandoffEvent): void {
     // For the site's own analytics, and for tests: what happened, without the session's key.
-    this.dispatchEvent(new CustomEvent('nxis-handoff', { detail: handoffActivity(e), bubbles: true, composed: true }));
+    const activity = handoffActivity(e);
+    this.dispatchEvent(new CustomEvent('nxis-handoff', { detail: activity, bubbles: true, composed: true }));
+    this._step({ kind: 'handoff', ...(activity as unknown as Record<string, unknown>) });
     const conv = this._conversations.find((c) => c.id === e.conversationId);
     if (!conv) return;
     if (e.type === 'message') {
@@ -4781,7 +4837,21 @@ export class NxisAgent extends HTMLElement {
    */
   private _connectTools(): Promise<void> {
     if (this._connect) return this._connect;
-    // Contained implies discover="false" and site-actions="false": a preview fetches nothing.
+    // Contained implies discover="false" and site-actions="false": a preview fetches nothing. Unless the host names the
+    // site's MCP server card (`mcp-card`, Agent Studio): then its tools are connected, and still no site actions,
+    // which belong to the page's own origin.
+    const card = this.getAttribute('mcp-card');
+    if (card) {
+      this._connect = connectTools(undefined, { timeout: 4000, siteActions: false, openPage: false, serverCard: card })
+        .then(({ remoteTools, warning }) => {
+          this._remoteTools = new Set(remoteTools);
+          if (warning) console.warn('[nxis]', warning);
+        })
+        .catch((err) => console.warn('[nxis] tools unavailable:', err))
+        .then(() => this._registerHandoffBounded())
+        .then(() => void this._refreshToolCount());
+      return this._connect;
+    }
     if (this.contained) {
       this._connect = Promise.resolve();
       return this._connect;
@@ -5193,6 +5263,90 @@ export class NxisAgent extends HTMLElement {
    */
   get contained(): boolean {
     return this.hasAttribute('contained');
+  }
+
+  // ── Agent Studio's options (docs/studio.md) ─────────────────────────────────
+
+  /** Whether this element set the page's visitor clock or page, so it clears them when it goes. */
+  private _setVisitor = false;
+  private _offVisitorPage: (() => void) | null = null;
+  private _requestHeaders: Record<string, string> | null = null;
+
+  /**
+   * The visitor's local date and time, RFC 3339 with its offset (`2027-06-05T19:30:00-06:00`), or '' for the real
+   * clock. Date phrases ("this weekend"), the day the model is told and "open now" read it. Attribute `now`.
+   */
+  get visitorNow(): string {
+    return this.getAttribute('now') ?? '';
+  }
+  set visitorNow(iso: string) {
+    if (iso) this.setAttribute('now', iso);
+    else this.removeAttribute('now');
+    this._applyVisitor();
+  }
+
+  /**
+   * The page the chat acts as if it is on (an absolute URL on the site), or '' for the real one: page tools, page
+   * records and a handoff's page use it, and leaving it moves it instead of the browser. Attribute `page-url`.
+   */
+  get pageUrl(): string {
+    return this.getAttribute('page-url') ?? '';
+  }
+  set pageUrl(url: string) {
+    if (url) this.setAttribute('page-url', url);
+    else this.removeAttribute('page-url');
+    this._applyVisitor();
+  }
+
+  /**
+   * The handoff target the visitor reaches first, by the relay's name for it (`support`), or '' for this assistant.
+   * A new conversation's first message goes straight to it. Attribute `start-with`.
+   */
+  get startWith(): string {
+    return this.getAttribute('start-with') ?? '';
+  }
+  set startWith(target: string) {
+    if (target) this.setAttribute('start-with', target);
+    else this.removeAttribute('start-with');
+  }
+
+  /**
+   * Headers sent with this element's requests to NxisAI's edge: the guardrails copy (`guardrails-src`) and, merged
+   * into `handoff.headers`, the relay. Agent Studio sets its test session here (`Nxis-Studio-Session`); the model
+   * provider takes the same header through `createProxyProvider({ headers })`.
+   */
+  get requestHeaders(): Record<string, string> | null {
+    return this._requestHeaders;
+  }
+  set requestHeaders(next: Record<string, string> | null) {
+    this._requestHeaders = next && Object.keys(next).length ? { ...next } : null;
+    const h = this.handoff;
+    if (h) this.handoff = { ...h, headers: { ...(h.headers ?? {}), ...(this._requestHeaders ?? {}) } };
+  }
+
+  /** Apply `now` and `page-url` to the page's visitor clock and page. */
+  private _applyVisitor(): void {
+    const now = this.getAttribute('now');
+    const page = this.getAttribute('page-url');
+    if (now === null && page === null && !this._setVisitor) return;
+    if (now !== null && !setVisitorNow(now)) console.warn('[nxis] now must be a date and time with its offset, as 2027-06-05T19:30:00-06:00');
+    if (now === null) setVisitorNow(null);
+    if (page !== null && !setVisitorPage(page)) console.warn('[nxis] page-url must be an absolute http(s) URL');
+    if (page === null) setVisitorPage(null);
+    this._setVisitor = now !== null || page !== null;
+    this._offVisitorPage?.();
+    this._offVisitorPage = this._setVisitor ? onVisitorPage((url) => this._step({ kind: 'navigate', url })) : null;
+  }
+
+  /**
+   * Tell the host what the agent did, as an `nxis-step` event (bubbling, composed), when it asked with the
+   * `report-steps` attribute: a tool call and its result (`tool`), a handoff's activity (`handoff`), an A2UI surface
+   * drawn (`a2ui`), the page moving (`navigate`). Agent Studio shows them in "How it answered". Nothing is sent
+   * anywhere, and without the attribute nothing is dispatched.
+   */
+  private _step(detail: Record<string, unknown>): void {
+    if (!this.hasAttribute('report-steps')) return;
+    this.dispatchEvent(new CustomEvent('nxis-step', { detail: { at: Date.now(), conversationId: this._activeId ?? null, ...detail }, bubbles: true, composed: true }));
   }
   set contained(on: boolean) {
     this.toggleAttribute('contained', !!on);

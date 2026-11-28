@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.17.0 (2026-11-28)
+
+The options NxisAI's Agent Studio needs to mount the real chat for a test.
+
+### Added
+
+- **Agent Studio's options: the visitor's time and page, and steps for the host.** NxisAI's dashboard mounts the real chat to test a site's hosted agents (docs/studio.md). A page without these options is unchanged.
+  - **The visitor's clock.** `now` sets the visitor's clock: date phrases ("this weekend"), the day the model is told, and "open now" read it.
+  - **The visitor's page.** `page-url` sets the page the chat acts as if it is on. Leaving it moves the set page, not the browser.
+  - **Starting with a specialist.** `start-with` sends a new conversation's first message straight to a named handoff target.
+  - **Headers to the edge.** `requestHeaders` sends a host's headers (Studio's test session) with the guardrails copy and every relay request. `HandoffConfig.headers` does the same for the relay alone.
+  - **Tools in a contained element.** `mcp-card` connects a `contained` element to a named MCP server card. `discoverMcpServer` and `connectTools` take the card.
+  - **A host's own input.** `ask(text)` sends as the visitor, through the same path as the input; `newConversation()` starts a new one.
+  - **Steps for the host.** `report-steps` dispatches `nxis-step` events for each tool call (with its result's structured content and `_meta`), handoff, A2UI surface and move of the page.
+  - **Sizes.** The ui page-load budget's margin rises from 26,560 to 28,160 B (27,868 B with it, +1,509 B).
+
 ## 0.16.2 (2026-11-28)
 
 WebMCP tools on page load, on top of 0.16.1.

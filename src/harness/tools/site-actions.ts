@@ -22,6 +22,7 @@ import type {
   NxisValueOption,
   NxisValueType,
 } from '../../webmcp-contract.js';
+import { pageHref } from '../visitor.js';
 
 const SCHEMA_NS = 'https://schema.org/';
 const NXIS_NS = 'https://nxis.ai/ns#';
@@ -178,7 +179,7 @@ export function samePage(a: string | undefined, b: string | undefined): boolean 
  * @param href - The current page. Defaults to the browser's.
  */
 export function sameActionPage(action: NxisAction, href?: string): boolean {
-  const here = href ?? (typeof location === 'undefined' ? undefined : location.href);
+  const here = href ?? (pageHref() || undefined);
   return samePage(action.target['nxis:pageUrl'], here);
 }
 

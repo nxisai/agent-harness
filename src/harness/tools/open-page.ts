@@ -19,6 +19,7 @@ import { savePendingVisit } from './pending-action.js';
 import { HANDOFF_RESULT } from './action-tools.js';
 import { journeySteps } from '../steps.js';
 import type { JsonSchema, ModelContext, ModelContextTool, ModelContextToolInfo, ModelContextToolResponse } from '../../types.js';
+import { navigateTo, pageHref } from '../visitor.js';
 
 /** The tool's registered name. */
 export const OPEN_PAGE_TOOL = 'open_page';
@@ -82,7 +83,7 @@ export type Destination =
 /** The pages and options the tool was built with, so the harness can name a destination. */
 let known: { pages: SitePage[]; origin: string; opts: OpenPageOptions } = { pages: [], origin: '', opts: {} };
 
-const here = (href?: string): string => href ?? (typeof location === 'undefined' ? '' : location.href);
+const here = (href?: string): string => href ?? pageHref();
 const originOf = (origin?: string): string => origin ?? (typeof location === 'undefined' ? '' : location.origin);
 const referrerOf = (opts: OpenPageOptions): string =>
   opts.referrer?.() ?? (typeof document === 'undefined' ? '' : document.referrer);
@@ -206,7 +207,7 @@ export function buildOpenPageTool(pages: SitePage[], opts: OpenPageOptions = {})
         { storage: opts.storage },
       );
       if (to.kind === 'back') (opts.back ?? (() => history.back()))();
-      else (opts.navigate ?? ((url: string) => location.assign(url)))(to.url);
+      else (opts.navigate ?? ((url: string) => navigateTo(url)))(to.url);
       return {
         content: [{ type: 'text', text: `Opening ${to.label}…` }],
         structuredContent: { [HANDOFF_RESULT]: { pageUrl: to.url, label: to.label } },

@@ -29,6 +29,7 @@ import { toolOrigins } from '../policy.js';
 import { ACTION_ID_HINT, type PageFormRun, type SiteActionReport } from './report.js';
 import type { JsonSchema, ModelContext, ModelContextTool, ModelContextToolInfo, ModelContextToolResponse } from '../../types.js';
 import type { NxisAction, NxisPropertyValueSpecification, NxisValueType } from '../../webmcp-contract.js';
+import { navigateTo, pageHref } from '../visitor.js';
 
 /** Marks a tool this module registered. */
 export const SITE_ACTION_HINT = 'ai.nxis/siteAction';
@@ -195,7 +196,7 @@ export function pageTitle(pageUrl: string | undefined, href?: string): string {
   if (!pageUrl) return '';
   const named = titles.find((p) => samePage(p.url, pageUrl));
   if (named) return ownTitle(named.name);
-  const here = href ?? (typeof location === 'undefined' ? '' : location.href);
+  const here = href ?? pageHref();
   return samePage(pageUrl, here) && typeof document !== 'undefined' ? ownTitle(document.title) : '';
 }
 
@@ -1122,7 +1123,7 @@ export function handoffFor(
   }
 
   const pageUrl = cover.pages[index];
-  if (!pageUrl || samePage(pageUrl, href ?? (typeof location === 'undefined' ? '' : location.href))) {
+  if (!pageUrl || samePage(pageUrl, href ?? pageHref())) {
     return null;
   }
   return {
@@ -1153,7 +1154,7 @@ function openResults(
   input: Record<string, unknown>,
   opts: BuildOptions,
 ): ModelContextToolResponse {
-  const here = opts.href ?? (typeof location === 'undefined' ? '' : location.href);
+  const here = opts.href ?? pageHref();
   const url = resultsUrl(action, argsFor(tool, action, input));
   if (!url || !sameOrigin(url, here)) return text(`"${action.name}" belongs to another site, so I did not open it.`, true);
   const label = pageTitle(action.target['nxis:pageUrl'], opts.href);
@@ -1161,7 +1162,7 @@ function openResults(
     { pageUrl: url, label, conversationId: opts.conversationId, steps: journeySteps() },
     { storage: opts.storage },
   );
-  (opts.navigate ?? ((to: string) => location.assign(to)))(url);
+  (opts.navigate ?? ((to: string) => navigateTo(to)))(url);
   return {
     content: [{ type: 'text', text: label ? `Opening ${label}…` : 'Opening the results…' }],
     structuredContent: { [HANDOFF_RESULT]: { pageUrl: url, label } },
@@ -1204,7 +1205,7 @@ async function runSiteAction(
     // held in this tab, submitted once the browser arrives.
     const index = tool.actions.indexOf(action);
     const label = destinationName(tool.discriminator, tool.choices?.[index] || wanted, pageUrl);
-    const here = opts.href ?? (typeof location === 'undefined' ? '' : location.href);
+    const here = opts.href ?? pageHref();
     if (!sameOrigin(pageUrl, here)) {
       return text(`"${action.name}" belongs to another site, so I did not open it.`, true);
     }
@@ -1232,7 +1233,7 @@ async function runSiteAction(
       );
     }
 
-    (opts.navigate ?? ((url: string) => location.assign(url)))(pageUrl);
+    (opts.navigate ?? ((url: string) => navigateTo(url)))(pageUrl);
     // Not a submission: the form has not been filled, and the page is about to
     // change under us. Marked so a renderer reports a journey rather than
     // drawing the "submitted" card that every other write earns.
@@ -1426,7 +1427,7 @@ export function selectSiteTools(
   opts: SelectOptions = {},
 ): ModelContextToolInfo[] {
   const limit = opts.limit ?? DEFAULT_SITE_TOOL_LIMIT;
-  const here = opts.href ?? (typeof location === 'undefined' ? '' : location.href);
+  const here = opts.href ?? pageHref();
   const asked = words(goal ?? '');
 
   const ranked: { name: string; onPage: boolean; score: number }[] = [];
@@ -1465,7 +1466,7 @@ export function withoutShadowedTools(
 ): ModelContextToolInfo[] {
   const coveredIds = new Set<string>();
   const coveredNames = new Set<string>();
-  const here = href ?? (typeof location === 'undefined' ? '' : location.href);
+  const here = href ?? pageHref();
 
   for (const tool of tools) {
     const cover = coverageOf(tool);

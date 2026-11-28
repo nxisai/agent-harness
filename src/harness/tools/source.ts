@@ -127,6 +127,11 @@ export interface ConnectOptions {
   /** Override which of the server's tools are bridged in. */
   accept?: BridgeOptions['accept'];
   /**
+   * The MCP server card to connect to, instead of the one the page's `.well-known` catalogs name. For a host that
+   * isn't the site, such as Agent Studio on the dashboard.
+   */
+  serverCard?: string;
+  /**
    * Fetch the site's Actions from every page, not only this one.
    *
    * Defaults to true. Pass false to skip the query, or an options object to
@@ -200,7 +205,7 @@ async function connectRegistry(
   let client: Client;
   let remoteTools: string[];
   try {
-    info = await discoverMcpServer();
+    info = await discoverMcpServer(opts.serverCard ? { serverCard: opts.serverCard } : {});
     // A key's tool list may hold private tools, so it is never kept in the tab.
     const storage = apiKey ? null : undefined;
     const lazy = lazyClient(() => connectMcp(info, apiKey));

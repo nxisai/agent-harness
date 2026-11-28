@@ -23,7 +23,7 @@ const KEY = 'nxis-guardrails:';
  * @param kit - The guardrails' own `settingsFor` and `glob`, so this chunk carries no second copy of them.
  * @returns Once the first fetch has settled, loaded or not.
  */
-export function attach(g: Guardrails, src: string, kit: MergeKit): Promise<void> {
+export function attach(g: Guardrails, src: string, kit: MergeKit, headers: () => Record<string, string> = () => ({})): Promise<void> {
   let policy: BrowserPolicy | null = null;
   let pending: Promise<void> | null = null;
   /** The version last asked for, so a proxy saying "v2" again doesn't fetch again while v2 won't load. */
@@ -49,7 +49,8 @@ export function attach(g: Guardrails, src: string, kit: MergeKit): Promise<void>
     }
     try {
       const res = await fetch(src, {
-        headers: { Accept: 'application/json', ...(cached?.etag ? { 'If-None-Match': cached.etag } : {}) },
+        // The host's own headers first (Agent Studio's session); the ones this fetch depends on win.
+        headers: { ...headers(), Accept: 'application/json', ...(cached?.etag ? { 'If-None-Match': cached.etag } : {}) },
         credentials: 'same-origin',
         cache: 'no-cache',
       });

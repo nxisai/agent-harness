@@ -10,6 +10,7 @@
  */
 
 import type { CallResult } from './tools/bridge.js';
+import { visitorNow } from './visitor.js';
 
 /** A span of time, both ends inclusive, in epoch milliseconds. */
 export interface DateRange {
@@ -49,7 +50,7 @@ const plain = (phrase: string): string =>
  * @param now - The visitor's clock.
  * @returns The range, or null for a phrase this doesn't know.
  */
-export function rangeFor(phrase: string, now: Date = new Date()): DateRange | null {
+export function rangeFor(phrase: string, now: Date = visitorNow()): DateRange | null {
   const p = plain(phrase);
   const today = startOfDay(now);
   const span = (from: Date | number, to: Date): DateRange => ({ from: typeof from === 'number' ? from : from.getTime(), to: endOf(to) });
@@ -90,7 +91,7 @@ export function rangeFor(phrase: string, now: Date = new Date()): DateRange | nu
  *
  * @returns The range, or null when the query asks for none or names one this can't read.
  */
-export function queryRange(input: Record<string, unknown>, now: Date = new Date()): DateRange | null {
+export function queryRange(input: Record<string, unknown>, now: Date = visitorNow()): DateRange | null {
   const when = typeof input.when === 'string' ? input.when.trim() : '';
   if (when) {
     const named = rangeFor(when, now);
@@ -169,7 +170,7 @@ const dayWords = (ms: number, now: Date, weekday = false): string => {
  * The time a query asked for, in words that follow "Nothing's on": `this weekend`, `in July`,
  * `Saturday, November 21`, `between November 21 and November 30`.
  */
-export function rangeWords(input: Record<string, unknown>, range: DateRange, now: Date = new Date()): string {
+export function rangeWords(input: Record<string, unknown>, range: DateRange, now: Date = visitorNow()): string {
   const when = typeof input.when === 'string' ? input.when : '';
   if (when && rangeFor(when, now)) {
     const p = plain(when);
@@ -235,7 +236,7 @@ export async function datedQuery(
   let out: Record<string, unknown> = { ...first.body, results: first.results, total: first.results.length, next_page_token: null, ...said };
 
   if (!first.results.length) {
-    const now = new Date();
+    const now = visitorNow();
     const events = /event|festival/i.test(String(input.schema_type ?? 'event'));
     const what = events ? 'events' : 'ones';
     const nothing = `Nothing's on ${rangeWords(input, range, now)}`;

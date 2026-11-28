@@ -27,6 +27,9 @@ export interface TraceEntry {
   isError: boolean;
   /** How many records came back, when the response was a record set. */
   count?: number;
+  /** The response's structured content and `_meta` (an MCP App's `ui://` resource), as the tool returned them. */
+  structuredContent?: Record<string, unknown>;
+  meta?: Record<string, unknown>;
 }
 
 /**

@@ -17,6 +17,7 @@ import type { ChatMessage } from '../engine.js';
 import type { Completion, ModelProvider } from '../providers/types.js';
 import type { ModelContextToolInfo } from '../types.js';
 import { factLines, recordFacts, type RecordFacts } from './records.js';
+import { visitorNow } from './visitor.js';
 
 /** The tool the model answers through. Never registered anywhere: offered for this one completion. */
 export const RECOMMEND_TOOL = 'recommend';
@@ -76,7 +77,7 @@ const WEEKDAY = new Intl.DateTimeFormat('en-US', { weekday: 'long', hour: 'numer
  * does not exist, or gave no reason the record backs.
  */
 export async function recommend(req: RecommendRequest): Promise<ResultPick | null> {
-  const now = req.now ?? new Date();
+  const now = req.now ?? visitorNow();
   const records = req.records.slice(0, req.limit ?? 8);
   if (records.length < 2) return null;
   const facts = records.map((r) => recordFacts(r, now));

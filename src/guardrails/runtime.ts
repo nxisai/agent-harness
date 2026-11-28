@@ -118,6 +118,8 @@ export interface GuardrailsHost extends EventTarget {
   debug?: boolean;
   shadowRoot?: ShadowRoot | null;
   getAttribute(name: string): string | null;
+  /** Headers the host sends with its requests to NxisAI's edge, such as Agent Studio's session. */
+  requestHeaders?: Record<string, string> | null;
 }
 
 /**
@@ -173,7 +175,11 @@ export class Guardrails {
     this.own = isHost(from) ? {} : from;
     // The proxy's policy, fetched by code of its own, loaded only when the element names where it is.
     const src = this.el?.getAttribute('guardrails-src');
-    if (src) import('./remote.js').then((m) => m.attach(this, src, { settingsFor, glob }), (err) => console.warn('[nxis-guardrails]', err));
+    if (src)
+      import('./remote.js').then(
+        (m) => m.attach(this, src, { settingsFor, glob }, () => ({ ...(this.el?.requestHeaders ?? {}) })),
+        (err) => console.warn('[nxis-guardrails]', err),
+      );
   }
 
   /** The configuration, read live: a change applies from the next check. The element's attribute picks a preset. */

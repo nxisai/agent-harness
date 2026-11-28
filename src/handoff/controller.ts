@@ -93,6 +93,11 @@ export interface HandoffConfig {
    * them; named here, a target keeps the kind, label and description given, and its card adds the rest.
    */
   targets?: Record<string, HandoffTargetConfig>;
+  /**
+   * Headers sent with every request to the relay: its target list, its agent cards and each A2A call. For a host
+   * whose relay needs its own credential, such as Agent Studio's test session (`Nxis-Studio-Session`).
+   */
+  headers?: Record<string, string>;
 }
 
 /** A target as the relay reports it, merged with the page's config. */
@@ -286,12 +291,25 @@ export class HandoffController extends EventTarget {
 
   constructor(private readonly opts: HandoffControllerOptions) {
     super();
+    // The config's headers on every relay request, through the one fetch everything here uses.
+    const extra = opts.headers;
+    if (extra && Object.keys(extra).length) {
+      const base = opts.fetchImpl ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
+      this.opts = {
+        ...opts,
+        fetchImpl: (input, init) => {
+          const headers = new Headers(init?.headers);
+          for (const [k, v] of Object.entries(extra)) if (!headers.has(k)) headers.set(k, v);
+          return base(input, { ...init, headers });
+        },
+      };
+    }
     this.storage = opts.storage === undefined ? defaultStorage() : opts.storage;
   }
 
   /** The page's target config. */
   get config(): HandoffConfig {
-    return { relay: this.opts.relay, targets: this.opts.targets };
+    return { relay: this.opts.relay, targets: this.opts.targets, ...(this.opts.headers ? { headers: this.opts.headers } : {}) };
   }
 
   /**
