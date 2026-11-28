@@ -1933,7 +1933,9 @@ export class NxisAgent extends HTMLElement {
         const sources = read.length ? [...read] : undefined;
         const items = this._active()!.items;
         items.push({ kind: 'msg', role: 'assistant', text: t, ...(sources ? { sources } : {}) });
-        if (sources) this._paintLocalSources(el, sources, items.length - 1);
+        // To the host that asked for steps: the reply as shown (screened: never markup or a nudge) and what it cites.
+        const cited = sources && this._paintLocalSources(el, sources, items.length - 1);
+        void Promise.resolve(cited).then((a) => this._step({ kind: 'reply', text: t, sources: (a?.cards ?? []).map(({ '@id': id, '@type': type, name, url }) => ({ '@id': id, '@type': type, name, url })) }));
         this._saveConversations();
         this._scroll();
       },
@@ -4454,15 +4456,20 @@ export class NxisAgent extends HTMLElement {
     }
   }
 
-  /** The page assistant's reply's markers and Sources list, from the records it read, once the reply is drawn. */
-  private _paintLocalSources(bubble: HTMLElement, sources: LocalSource[], index: number | undefined): void {
-    void this._replyDrawn.get(bubble)?.then(() =>
+  /**
+   * The page assistant's reply's markers and Sources list, from the records it read, once the reply is drawn.
+   *
+   * @returns What the reply cites, once known: null when it cites nothing.
+   */
+  private _paintLocalSources(bubble: HTMLElement, sources: LocalSource[], index: number | undefined): Promise<HandoffAnswer | null | void> | undefined {
+    return this._replyDrawn.get(bubble)?.then(() =>
       (this._sourcesLoad ??= import('./sources.js')).then(
         (m) => {
           const answer = bubble.isConnected ? m.localAnswer(bubble.textContent ?? '', sources) : null;
-          if (!answer) return;
+          if (!answer) return null;
           m.paintSources(bubble, answer, { views: this._citeViews(answer, index), handlers: this._citeHandlers(), allow: (url) => !!this._g?.nav(url), openWay, citeCards });
           if (!bubble.nextElementSibling) this._scroll();
+          return answer;
         },
         () => (this._sourcesLoad = undefined),
       ),
@@ -5348,7 +5355,8 @@ export class NxisAgent extends HTMLElement {
   /**
    * Tell the host what the agent did, as an `nxis-step` event (bubbling, composed), when it asked with the
    * `report-steps` attribute: a tool call and its result (`tool`), a handoff's activity (`handoff`), an A2UI surface
-   * drawn (`a2ui`), the page moving (`navigate`), the turn's lookups all used (`limit`). Agent Studio shows them in "How it answered". Nothing is sent
+   * drawn (`a2ui`), the page moving (`navigate`), the turn's lookups all used (`limit`), and each reply as the visitor
+   * sees it, screened, with the records it cites (`reply`). Agent Studio shows them in "How it answered". Nothing is sent
    * anywhere, and without the attribute nothing is dispatched.
    */
   private _step(detail: Record<string, unknown>): void {

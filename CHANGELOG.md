@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.17.2 (2026-11-28)
+
+One fix on top of 0.17.1: Agent Studio sees the reply the visitor saw.
+
+### Fixed
+
+- **Agent Studio sees the reply the visitor saw.** With `report-steps`, the element now dispatches an `nxis-step` of kind `reply` for each reply it draws: `text`, the reply as shown after the markup screen (never a data tag, a written-out call, or an instruction added for one request), and `sources`, the records it cites (`{ '@id', '@type', name, url }` each, `[]` for none), once its citations are known. The model proxy's AG-UI events carry only what the model wrote, so Studio's Tools mode could show no reply, and "nothing cited", for a turn the visitor saw answered with sources. Nothing is sent anywhere, and without the attribute nothing is dispatched.
+  - **Sizes.** +63 B on the ui page-load graph (28,473 B against the 28,544 B margin, unchanged).
+
 ## 0.17.1 (2026-11-28)
 
 Two fixes on top of 0.17.0: visitors never see internal markup as the answer, and a turn can look up five things, then answers from what it found.

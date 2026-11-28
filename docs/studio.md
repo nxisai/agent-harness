@@ -45,5 +45,6 @@ With `report-steps`, the element dispatches `nxis-step` (bubbling, composed) wit
 | `a2ui` | `surface` (`prompt`, `form` or `results`), and `tool` or `cards` |
 | `navigate` | `url` |
 | `limit` | `name: 'lookups'`, `reads`, `limit`: the turn ran every read it may, and the model answered from what they found, with no tools. "How it answered" can show it as "Answered from what it found (lookup limit reached)". |
+| `reply` | `text`, `sources`: a reply as the visitor sees it, after the markup screen (never a data tag, a written-out call, or the instruction added for one request), including the line said beside a call ("Looking that up."). `sources` are the records it cites, `{ '@id', '@type', name, url }` each, `[]` when it names none. Dispatched once the reply is drawn and its citations are known. The model proxy's AG-UI text is what the model wrote, so a host shows this instead when it has it. |
 
 Nothing is sent anywhere: the events stay on the page. The edge reports what only it sees (model steps, guardrail decisions, the specialists' runs) as the run's AG-UI events. 
