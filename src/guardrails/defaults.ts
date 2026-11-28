@@ -20,7 +20,10 @@ export interface Settings {
     maxArgChars: number;
   };
   output: { maxLength: number };
-  /** Generations per turn, and output tokens per turn where the provider reports them. */
+  /**
+   * Generations per turn, and output tokens per turn where the provider reports them. The standard 8 holds a turn
+   * of `tools.maxPerTurn` (5) reads: the first generation, one after each read, and one retry for markup.
+   */
   model: { maxSteps: number; maxTokens: number };
   /** How long a visitor's approval of one call stays usable. */
   approvalMs: number;
@@ -30,7 +33,7 @@ export interface Settings {
 export const STANDARD: Settings = {
   strict: false,
   input: { maxLength: 4000, sendsPerMinute: 10 },
-  tools: { maxPerTurn: 3, perMinute: 30, timeoutMs: 20_000, maxFailures: 5, maxArgChars: 10_000 },
+  tools: { maxPerTurn: 5, perMinute: 30, timeoutMs: 20_000, maxFailures: 5, maxArgChars: 10_000 },
   output: { maxLength: 8000 },
   model: { maxSteps: 8, maxTokens: 16_000 },
   approvalMs: 120_000,

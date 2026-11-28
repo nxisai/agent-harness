@@ -309,17 +309,18 @@ describe('argument checks', () => {
 describe('limits stop a looping agent', () => {
   const lookup = read('lookup');
 
-  it('tool calls per turn: 3, which is MAX_STEPS', async () => {
+  it('tool calls per turn: 5, which is MAX_STEPS', async () => {
     expect(STANDARD.tools.maxPerTurn).toBe(MAX_STEPS);
     const g = createGuardrails({});
     const conv: ChatMessage[] = [];
     const r = runner();
     g.input('go', conv, ui());
-    for (let i = 0; i < 3; i++) await g.exec(r, lookup, { q: String(i) }, conv);
-    await expect(g.exec(r, lookup, { q: '4' }, conv)).rejects.toThrow(/as many steps as I can take for one message/);
-    expect(r.calls).toHaveLength(3);
+    expect(MAX_STEPS).toBe(5);
+    for (let i = 0; i < 5; i++) await g.exec(r, lookup, { q: String(i) }, conv);
+    await expect(g.exec(r, lookup, { q: '6' }, conv)).rejects.toThrow(/as many steps as I can take for one message/);
+    expect(r.calls).toHaveLength(5);
     g.input('next', conv, ui());
-    await expect(g.exec(r, lookup, { q: '5' }, conv)).resolves.toEqual(ok);
+    await expect(g.exec(r, lookup, { q: '7' }, conv)).resolves.toEqual(ok);
   });
 
   it('in a turn: a second call past the host’s limit of one is refused', async () => {

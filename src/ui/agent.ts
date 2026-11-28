@@ -2119,6 +2119,8 @@ export class NxisAgent extends HTMLElement {
         this._saveConversations();
         this._scroll();
       },
+      // Every read this turn may run is used: Studio shows the answer as given from what they found.
+      lookupLimit: ({ reads, limit }) => this._step({ kind: 'limit', name: 'lookups', reads, limit }),
       trace: ({ tool, args, text, isError, count, structuredContent, meta }) => {
         // To the host that asked for steps (Agent Studio): the call, and what came back as the tool gave it.
         this._step({ kind: 'tool', name: tool.name, args, isError, ...(count !== undefined ? { count } : {}), ...(structuredContent ? { structuredContent } : {}), ...(meta ? { meta } : {}) });
@@ -4051,6 +4053,9 @@ export class NxisAgent extends HTMLElement {
    * `fallback`. Inexpensive: each agent is a role over the one shared provider,
    * so no additional model is loaded.
    */
+  /** How a visitor reaches the team (`contact`), for the line said when a reply can't be shown. */
+  private _contact = () => this.getAttribute('contact') ?? undefined;
+
   /** The one agent a page without `agents` runs, on the current provider. */
   private _singleHarness(): AgentHarness {
     return new AgentHarness({
@@ -4062,6 +4067,7 @@ export class NxisAgent extends HTMLElement {
       guardrails: this,
       // Read per turn: the host can set `handoff` after the agent is built.
       handoff: () => this._handoff,
+      contact: this._contact,
     });
   }
 
@@ -4086,6 +4092,7 @@ export class NxisAgent extends HTMLElement {
         unavailable: def.unavailable,
         handoff: () => this._handoff,
         guardrails: this,
+        contact: this._contact,
       });
     }
 
@@ -5341,7 +5348,7 @@ export class NxisAgent extends HTMLElement {
   /**
    * Tell the host what the agent did, as an `nxis-step` event (bubbling, composed), when it asked with the
    * `report-steps` attribute: a tool call and its result (`tool`), a handoff's activity (`handoff`), an A2UI surface
-   * drawn (`a2ui`), the page moving (`navigate`). Agent Studio shows them in "How it answered". Nothing is sent
+   * drawn (`a2ui`), the page moving (`navigate`), the turn's lookups all used (`limit`). Agent Studio shows them in "How it answered". Nothing is sent
    * anywhere, and without the attribute nothing is dispatched.
    */
   private _step(detail: Record<string, unknown>): void {

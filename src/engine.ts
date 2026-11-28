@@ -47,10 +47,14 @@ export const MODEL_HOST = '';
 /** Path template applied under {@link MODEL_HOST}. `{model}` is substituted. */
 export const MODEL_PATH_TEMPLATE = '{model}/';
 /**
- * Tool calls allowed per turn: the guardrails' default `tools.maxPerTurn` (src/guardrails/defaults.ts), which
+ * Reads (tool calls) allowed per turn: the guardrails' default `tools.maxPerTurn` (src/guardrails/defaults.ts), which
  * enforces it. A test keeps the two equal; the chunk can't import it without sharing code with the page-load graph.
+ *
+ * Five, so a two-part question ("are you open this weekend, and do you fix water heaters?") can list the site's types
+ * and search twice with room to spare. After the last one the model is offered no tools and told to answer from what
+ * it found. With the answer and one retry for markup that is 7 generations, inside the default 8 (`model.maxSteps`).
  */
-export const MAX_STEPS = 3;
+export const MAX_STEPS = 5;
 /** Default token ceiling for one generation. */
 export const MAX_NEW_TOKENS = 512;
 /** How long {@link WebMcpTools.waitForTools} waits for tools to register. */

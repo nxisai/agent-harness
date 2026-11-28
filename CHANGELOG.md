@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.17.1 (2026-11-28)
+
+Two fixes on top of 0.17.0: visitors never see internal markup as the answer, and a turn can look up five things, then answers from what it found.
+
+### Fixed
+
+- **A visitor never reads the transcript's own markup as an answer.** The guardrails pass untrusted text to the model in `<data-…>` blocks, and earlier tool calls are written `[called name with {…}]`. On a long turn, after its last allowed read, a model could copy both and write its next call as text inside a data block, and that text was shown as the answer. Now every completion is screened in one place:
+  - a `[called name with {…}]` inside a copied data block runs as a real tool call when it names a tool the request offers and its arguments are a JSON object. It meets the same policy as any call, is kept in the transcript in the harness's own notation, and is reported as an ordinary step (`report-steps`, `nxis-step`);
+  - any other reply that holds a data tag (`<data-…>`, `</data-…>`) or a line that is only a written-out call is never shown or kept. The model is asked once more, told to answer in plain words from what it has and to call tools only through the tool interface. A second such reply stands in with one plain line, with the site's `contact` when the element has one (new attribute; `HarnessOptions.contact`);
+  - the stream stops at the first sign of that markup, so it never flashes in the bubble;
+  - the data rule in the system prompt now says never to write those tags or `[called …]` lines, and to call tools only through the tool interface.
+
+  Prose that mentions the notation mid-sentence is shown as written. A written-out call outside a data block is read as before.
+  - **Sizes.** The ui page-load budget's margin rises from 28,160 to 28,544 B (28,260 B with it, +392 B), and the guardrails chunk's from 8,640 to 8,704 B (8,680 B with it, +52 B).
+- **A turn can look up five things, and answers from what it found when it has.** A turn allowed three reads, and after the third the next request went out with no tools and no instruction, so a two-part question ("Are you open this weekend, and do you fix water heaters?") could run out of lookups and the model wasn't told to stop looking. Now:
+  - a turn allows five reads (`MAX_STEPS`, and the guardrails' standard `tools.maxPerTurn`, both 5; the strict preset stays at 2, and a host's or policy's lower number still wins);
+  - after the last one, the request offers no tools and carries, for that request only, an instruction to answer the visitor from the records it has, and to say plainly what wasn't found and offer the next step. It's never kept in the conversation. A reply in markup is still screened, asked again once and stood in for, as above;
+  - with `report-steps`, the element dispatches an `nxis-step` of kind `limit` (`name: 'lookups'`, `reads`, `limit`), for Agent Studio's "How it answered" (`HarnessRenderer.lookupLimit`).
+
+  **Budgets.** A five-read turn is six generations (the first, then one after each read), seven with a markup retry, inside the standard eight (`model.maxSteps`) and 16,000 output tokens a turn, which are unchanged; the model proxy reads the same numbers.
+
 ## 0.17.0 (2026-11-28)
 
 The options NxisAI's Agent Studio needs to mount the real chat for a test.

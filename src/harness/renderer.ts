@@ -206,6 +206,14 @@ export interface HarnessRenderer {
    */
   step?(step: AgentStep, all: AgentStep[]): void;
 
+  /**
+   * The turn used every read it may, and the model is now answering from what those reads found, with no tools.
+   * For a surface that shows how a turn was answered (Agent Studio); a chat panel can ignore it.
+   *
+   * @param info - The reads this turn ran, and the most it may run.
+   */
+  lookupLimit?(info: { reads: number; limit: number }): void;
+
   /** Tear down any live ask or confirm UI. */
   dismissPrompt?(): void;
 

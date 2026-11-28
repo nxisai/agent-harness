@@ -56,7 +56,7 @@ export interface ToolGuardrails {
    * or an account change) is never taken below `high`, so it is always confirmed. A handoff is always `critical`.
    */
   tier?: Record<string, RiskTier>;
-  /** Tool calls per turn. Defaults to 3 (`MAX_STEPS`). */
+  /** Tool calls per turn. Defaults to 5 (`MAX_STEPS`); 2 with the strict preset. */
   maxPerTurn?: number;
   /** Tool calls per conversation per minute. Defaults to 30. */
   perMinute?: number;

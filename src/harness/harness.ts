@@ -30,7 +30,7 @@ import {
 } from '../engine.js';
 import type { ModelContextToolInfo, ModelContextToolResponse } from '../types.js';
 import { LocalGemmaProvider } from '../engine.js';
-import type { CacheHint, Completion, ModelProvider } from '../providers/types.js';
+import type { CacheHint, Completion, CompletionRequest, ModelProvider } from '../providers/types.js';
 import { WebMcpTools } from './tools/webmcp.js';
 import {
   formNoun,
@@ -164,6 +164,11 @@ export interface HarnessOptions {
    * without it. Agents given the same object share one runtime, and so one set of counters and approvals.
    */
   guardrails?: GuardrailsSource;
+  /**
+   * How a visitor reaches the site's team (a phone number or an email address), for the one line said when the
+   * model's reply can't be shown. Read when it is said.
+   */
+  contact?(): string | undefined;
 }
 
 /**
@@ -235,6 +240,15 @@ export const ANSWER_NOW =
   'Now answer the visitor in one or two short sentences, using only what this returned. ' +
   'They see the results as cards too, so give the answer itself rather than listing every field.';
 
+/**
+ * Added, for one request, to the last read when the turn has used every read it may ({@link MAX_STEPS}, or the
+ * guardrails' `tools.maxPerTurn` when lower). That request offers no tools, and this tells the model to stop
+ * looking. Never kept in the transcript.
+ */
+export const LOOKUP_LIMIT =
+  "You've used every lookup for this question. Answer the visitor now from the records above. " +
+  "If something wasn't found, say so plainly and offer the next step.";
+
 /** Said when the model gave no answer even when asked: the cards are there, the words are not. */
 export const ANSWER_FALLBACK = {
   found: "Here's what I found.",
@@ -305,19 +319,61 @@ export function narrateCall(
  * nothing happens, so it is read as the call it was meant to be. It then
  * meets the same policy as any other call: a write is still confirmed.
  *
+ * A model can also copy the guardrails' data blocks around it, writing
+ * `<data-BOUNDARY source="…">[called name with {...}]</data-BOUNDARY>`. The
+ * tags are dropped and the call inside is read only when it names one of
+ * `declared` and its arguments are a JSON object: text in a data block's form
+ * is the least trustworthy kind there is, so nothing is guessed. Only the
+ * words before the first tag are kept as said; what the blocks held is not.
+ *
  * @param text - The model's reply.
+ * @param declared - The tools this turn declared. Without them, a call in a data block is never read.
  * @returns The call and whatever was said before it, or null when the reply
  * contains no such line or its arguments are not a JSON object.
  */
 export function readTranscribedCall(
   text: string,
+  declared?: { name: string }[],
 ): { said: string; call: { name: string; args: Record<string, unknown> } } | null {
-  const m = /\[called ([\w.-]+) with ([\s\S]*)\]\s*$/.exec(text ?? '');
+  const raw = text ?? '';
+  const bare = raw.replace(DATA_TAG, '');
+  const m = /\[called ([\w.-]+) with ([\s\S]*)\]\s*$/.exec(bare);
   if (!m) return null;
-  const args = readArgs(m[2].trim());
-  if (!args) return null;
-  return { said: text.slice(0, m.index).trim(), call: { name: m[1], args } };
+  const wrapped = bare !== raw;
+  const arg = m[2].trim();
+  const args = readArgs(wrapped && arg[0] !== '{' ? '' : arg);
+  if (!args || (wrapped && !declared?.some((t) => t.name === m[1]))) return null;
+  // Copied data is never said: only the words before the first tag.
+  return { said: (wrapped ? raw.slice(0, raw.search(DATA_TAG)) : bare.slice(0, m.index)).trim(), call: { name: m[1], args } };
 }
+
+/** A data block's opening or closing tag, as the guardrails draw one (or escape one, `<data_…`). */
+const DATA_TAG = /<\/?data[-_][a-z0-9]{6,32}\b[^>]*>/gi;
+
+/**
+ * The transcript's own markup, which a visitor must never read: a data block's tag, or a line that is nothing but a
+ * written-out call. Prose that mentions either in passing is left alone.
+ */
+const MARKUP = /<\/?data[-_][a-z0-9]{6,32}\b|^[ \t]*\[called [\w.-]+ with [\s\S]*?\][ \t]*$/im;
+
+/** The start of that markup, as tokens stream in: the bubble stops there, and the finished reply is screened. */
+const MARKUP_START = /<\/?data[-_]|^[ \t]*\[called /im;
+
+/** Whether a reply holds the transcript's markup ({@link MARKUP}). */
+export const leaksMarkup = (text: string | undefined): boolean => MARKUP.test(text ?? '');
+
+/** Added to the last message once, for that request only, when a reply came back as markup. */
+export const NO_MARKUP =
+  'Answer the visitor in plain words from what you have. Never write data tags or [called …] lines: ' +
+  'to call a tool, use the tool interface.';
+
+/**
+ * Said when a reply came back as markup twice. Never the markup, never a claim that something was found.
+ *
+ * @param contact - How to reach the site's team, when the host gave one ({@link HarnessOptions.contact}).
+ */
+export const markupFallback = (contact?: string): string =>
+  "Sorry, I couldn't finish checking that. Please ask me again" + (contact ? `, or reach the team at ${contact}.` : '.');
 
 /**
  * The arguments of a written-out call, however the model wrote them.
@@ -348,9 +404,9 @@ function readArgs(raw: string): Record<string, unknown> | null {
 }
 
 /** A completion with a written-out call read as a real one. */
-function withTranscribedCall(completion: Completion): Completion {
+function withTranscribedCall(completion: Completion, declared?: { name: string }[]): Completion {
   if (completion.call) return completion;
-  const read = readTranscribedCall(completion.text);
+  const read = readTranscribedCall(completion.text, declared);
   return read ? { ...completion, text: read.said, call: read.call } : completion;
 }
 
@@ -471,6 +527,32 @@ export class AgentHarness {
     const g = (this.g = await loadGuard((this.opts.guardrails ??= {})));
     this.m = g.model(this.provider);
     return !again && (await g.input(goal, messages, this.renderer));
+  }
+
+  /**
+   * One completion through the guardrails, as the visitor may see it: a written-out call read as one (see
+   * {@link readTranscribedCall}; in a copied data block, only to a tool this request offers) and steered (see
+   * {@link steer}).
+   *
+   * A reply that still holds the transcript's markup ({@link leaksMarkup}) is never shown or kept: the model is asked
+   * once more, told to answer in plain words or call through the tool interface ({@link NO_MARKUP}), and a second
+   * such reply stands in with {@link markupFallback}. Words beside a real call that hold markup are dropped.
+   */
+  private async complete(req: CompletionRequest, again?: boolean): Promise<Completion> {
+    const shown = req.onToken;
+    let c = await this.m.complete({ ...req, onToken: shown && ((t) => void (MARKUP_START.test(t) || shown(t))) });
+    c = this.steer(withTranscribedCall(c, req.tools));
+    if (!leaksMarkup(c.text)) return c;
+    if (c.call) return { ...c, text: '' };
+    if (again) return { text: markupFallback(this.opts.contact?.()) };
+    const last = req.messages[req.messages.length - 1];
+    const was = last.content;
+    last.content = `${was} ${NO_MARKUP}`;
+    try {
+      return await this.complete(req, true);
+    } finally {
+      last.content = was;
+    }
   }
 
   /**
@@ -657,7 +739,7 @@ export class AgentHarness {
     this.renderer.status('Thinking…');
     let completion: Completion;
     try {
-      completion = await this.m.complete({
+      completion = await this.complete({
         messages,
         tools,
         onToken: (t) => bubble.update(t),
@@ -671,7 +753,6 @@ export class AgentHarness {
       bubble.finalize('');
       throw err;
     }
-    completion = this.steer(withTranscribedCall(completion));
     // Nothing the model produced survives a stop, on screen or in the
     // transcript: a model that reads its own unfinished reply back as history
     // will continue from it or contradict it.
@@ -723,7 +804,9 @@ export class AgentHarness {
    * of one.
    *
    * Bounded three ways: at most {@link MAX_STEPS} reads a turn (fewer when the guardrails allow fewer calls),
-   * after which the model is offered no tools and can only answer; the same read is never run twice; and a
+   * after which the model is offered no tools, told for that request to answer from what it found
+   * ({@link LOOKUP_LIMIT}), and the host hears of it ({@link HarnessRenderer.lookupLimit}); the same read is never
+   * run twice; and a
    * reply with neither words nor a call is asked again once, with no tools, and then stands in with a plain
    * line ({@link ANSWER_FALLBACK}). The guardrails' step and token budgets apply to every completion here too.
    *
@@ -750,9 +833,12 @@ export class AgentHarness {
       this.renderer.stoppable?.(true);
       const bubble = this.renderer.streaming();
       bubble.thinking('Thinking…');
-      // The last read allowed: the model may only answer.
-      const offered = reads < most ? tools : [];
-      const completion = await this.generate(messages, offered, bubble, own);
+      // The last read allowed: the model may only answer, and is told so for this request. A reply in markup is
+      // still screened and asked again (see `complete`), with this instruction kept on the request.
+      const limited = reads >= most;
+      const offered = limited ? [] : tools;
+      if (limited) this.renderer.lookupLimit?.({ reads, limit: most });
+      const completion = await this.generate(messages, offered, bubble, own, limited ? LOOKUP_LIMIT : undefined);
       if (!completion) return this.stoppedAfterRead(bubble, own);
 
       const proposed = completion.call ?? null;
@@ -814,13 +900,13 @@ export class AgentHarness {
     const was = last?.content ?? '';
     if (last) last.content = `${was} ${nudge}`;
     try {
-      const completion = await this.m.complete({
+      const completion = await this.complete({
         messages,
         tools,
         onToken: (t) => bubble.update(t),
         signal: own?.signal,
       });
-      return gone() ? null : this.steer(withTranscribedCall(completion));
+      return gone() ? null : completion;
     } catch (err) {
       if (gone() || isAbort(err)) return null;
       bubble.finalize('');
@@ -862,7 +948,7 @@ export class AgentHarness {
     bubble.thinking('Trying another way…');
     let completion: Completion;
     try {
-      completion = await this.m.complete({
+      completion = await this.complete({
         messages,
         tools,
         onToken: (t) => bubble.update(t),
@@ -873,7 +959,6 @@ export class AgentHarness {
       if (this.stopped || isAbort(err)) return null;
       throw err;
     }
-    completion = this.steer(withTranscribedCall(completion));
     if (this.stopped) {
       bubble.finalize('');
       return null;
@@ -1105,7 +1190,7 @@ export class AgentHarness {
 
     let completion: Completion;
     try {
-      completion = await this.m.complete({
+      completion = await this.complete({
         messages,
         tools,
         onToken: (t) => bubble.update(t),
@@ -1118,7 +1203,6 @@ export class AgentHarness {
       if (this.stopped || isAbort(err)) return null;
       throw err;
     }
-    completion = this.steer(withTranscribedCall(completion));
     const call = completion.call ?? null;
 
     if (this.stopped) {

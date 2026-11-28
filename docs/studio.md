@@ -44,5 +44,6 @@ With `report-steps`, the element dispatches `nxis-step` (bubbling, composed) wit
 | `handoff` | the handoff's activity, the same as the `nxis-handoff` event |
 | `a2ui` | `surface` (`prompt`, `form` or `results`), and `tool` or `cards` |
 | `navigate` | `url` |
+| `limit` | `name: 'lookups'`, `reads`, `limit`: the turn ran every read it may, and the model answered from what they found, with no tools. "How it answered" can show it as "Answered from what it found (lookup limit reached)". |
 
 Nothing is sent anywhere: the events stay on the page. The edge reports what only it sees (model steps, guardrail decisions, the specialists' runs) as the run's AG-UI events. 

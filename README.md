@@ -27,7 +27,7 @@ The element registers itself, finds the page's tools, and renders a chat surface
 `npm run build:cdn` builds the element as a self-contained browser bundle, for a page that loads it from a URL with no npm install and no bundler:
 
 ```html
-<script type="module" src="https://<cdn>/harness/0.17.0/ui.js"
+<script type="module" src="https://<cdn>/harness/0.17.1/ui.js"
         integrity="sha384-…" crossorigin="anonymous"></script>
 <nxis-agent></nxis-agent>
 ```
@@ -253,6 +253,7 @@ Both flags go false at a specialist handoff, which swaps the system prompt and t
 | `no-mode-toggle` | present | Hide the header's window / full-screen toggle. |
 | `discover` | `"false"` | Skip remote MCP discovery. |
 | `site-actions` | `"false"` | Don't fetch the actions on other pages of the site. |
+| `contact` | text | How a visitor reaches the team, such as a phone number or an email address. Said in the one plain line shown when the model's reply can't be (it came back as internal markup twice). |
 | `prompt-style` | `"classic"` | Use the separate ask, "Ready to send" and "Submitted" cards, and the per-record result cards, of earlier versions instead of the action card and the recommended pick. |
 | `cache` | `"false"` | Do not store model files in Cache Storage. |
 | `model-host` | URL | Fetch weights from another origin. |
@@ -388,7 +389,7 @@ Given the tool the model picked and everything already known, the harness asks w
 | write | none | action card: what will be sent, and Send |
 | write | some | action card: what it has, the fields still needed, then Send |
 
-A read is a step, not the end of a turn. Once its results are drawn, the model reads them back and either calls the next read it needs (`nxis_list_types` to pick a type, then `nxis_query`) or answers in a sentence or two from what came back, under the cards. A turn has at most three reads (the guardrails' `tools.maxPerTurn`, if lower), after which the model is offered no tools and can only answer; the same read isn't run twice. A reply with neither words nor a call is asked for once more, with no tools, and then the cards stand with "Here's what I found." (or "I couldn't find that here." after nothing, or after only a type listing). Each of these is one more completion, inside the guardrails' step and token budgets.
+A read is a step, not the end of a turn. Once its results are drawn, the model reads them back and either calls the next read it needs (`nxis_list_types` to pick a type, then `nxis_query`) or answers in a sentence or two from what came back, under the cards. A turn has at most five reads (`MAX_STEPS`, or the guardrails' `tools.maxPerTurn` if lower), after which the model is offered no tools and is told, for that request only, to answer from what it found and to say plainly what wasn't found; with `report-steps`, a `limit` step says so; the same read isn't run twice. A reply with neither words nor a call is asked for once more, with no tools, and then the cards stand with "Here's what I found." (or "I couldn't find that here." after nothing, or after only a type listing). Each of these is one more completion, inside the guardrails' step and token budgets.
 
 Read and write are where the tier starts: the guardrails decide what runs unreviewed. An unannotated tool is treated as a write, and a remote read is logged. See [Guardrails](#guardrails).
 
@@ -778,7 +779,7 @@ The guardrails are a chunk of their own, `@nxisai/agent-harness/guardrails` (abo
 | `tool/policy` (can't be off) | A tier that can't be resolved refuses the call, and so does a tool name the model invents (one no page has registered). Fails closed. | AAS: 1. Tool Security & Least Privilege (Tool Authorization Middleware) |
 | `tool/not-listed`, `tool/lockdown`, `input/lockdown` (can't be off) | A tool `tools.deny` names, or `tools.allow` leaves out, is never offered and refused if called. While locked down, every tool call is refused, and with scope `agent` every send too. | AAS: 1. Tool Security & Least Privilege |
 | `tool/arg-secret`, `tool/arg-size`, `tool/arg-encoded` | Refuses secret-looking values and arguments over 10,000 characters; flags encoded blobs. | AAS: 8. Data Protection & Privacy. PIP: Encoding and Obfuscation Techniques |
-| `tool/per-turn`, `tool/per-minute`, `tool/failures`, `tool/timeout`, `model/budget` | 3 calls a turn (`MAX_STEPS`), 30 a minute per conversation, 5 failures in a row stop the turn, 20 s per call, and a generation and token budget per turn. | AAS: Key Risks (denial of wallet / resource exhaustion); 1. Tool Security & Least Privilege |
+| `tool/per-turn`, `tool/per-minute`, `tool/failures`, `tool/timeout`, `model/budget` | 5 calls a turn (`MAX_STEPS`), 30 a minute per conversation, 5 failures in a row stop the turn, 20 s per call, and a generation and token budget per turn. | AAS: Key Risks (denial of wallet / resource exhaustion); 1. Tool Security & Least Privilege |
 | `input/length`, `input/rate` | 4,000 characters, 10 sends a minute per conversation, for remote-agent sends too. | AAS: 2. Input Validation & Prompt Injection Defense |
 | `input/invisible-characters`, `input/injection-phrases` | Screens an NFKC copy, and what Base64 and hex in it decode to. Flags zero-width and tag characters, and injection phrases in English, Spanish, French and German. A flagged send counts twice towards the rate. The visitor's text is never changed. | PIP: Input Validation and Sanitization; Encoding and Obfuscation Techniques; Multilingual and Cross-Script Attacks |
 | `output/canary` | A per-conversation marker in the system prompt; a reply or call containing it is blocked (`critical`), and it never streams. | PIP: System Prompt Extraction; Output Monitoring and Validation |
@@ -806,7 +807,7 @@ agent.guardrails = {
     allow: ['search_*', 'book_appointment'],       // optional allowlist; deny wins
     deny:  ['delete_*'],
     tier:  { book_appointment: 'high', check_availability: 'low' },
-    maxPerTurn: 3, perMinute: 30, timeoutMs: 20_000,
+    maxPerTurn: 5, perMinute: 30, timeoutMs: 20_000,
   },
   output: { redact: [/\bACCT-\d{8}\b/g], maxLength: 8000 },
   handoff: { screenSummary: true },
