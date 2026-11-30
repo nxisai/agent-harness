@@ -236,13 +236,25 @@ describe('the answer view', () => {
 
   it('the A2UI surface’s taps: Get tickets handed off, the calendar beside the page', () => {
     const { host, calls } = hostAt(`${SITE}/events/`);
+    const opened: string[] = [];
+    const open = vi.spyOn(window, 'open').mockImplementation(((u: string) => (opened.push(u), null)) as never);
     const s = eventSurface('2 results', [compact(P.festival)], CAL, host);
     const dm = (s.messages[0] as Obj).createSurface.dataModel;
     expect(dm.buttons.map((b: Obj) => b.label)).toEqual(['Get tickets · From $48', 'Add to calendar', 'Directions']);
     s.tap(dm.buttons[0]);
     s.tap(dm.buttons[1]);
     expect(calls.go[0]).toContain('nxis_handoff=');
-    expect(calls.beside).toEqual([dm.buttons[1].url]);
+    // The site's own server built the calendar file: opened beside the page, without the navigation check.
+    expect(opened).toEqual([dm.buttons[1].url]);
+    expect(calls.beside).toEqual([]);
+    // A file the record names is checked, as any link is.
+    const named = eventSurface('1 result', [compact(variant(P.festival, { sameAs: 'https://calendars.example/field-days.ics' }))], CAL, host);
+    named.tap((named.messages[0] as Obj).createSurface.dataModel.buttons[1]);
+    expect(calls.beside).toEqual(['https://calendars.example/field-days.ics']);
+    // Directions, on another site, goes through the element's checked path.
+    s.tap(dm.buttons[2]);
+    expect(calls.go.at(-1)).toBe(dm.buttons[2].url);
+    open.mockRestore();
   });
 });
 

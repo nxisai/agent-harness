@@ -275,7 +275,11 @@ export function actionCard(item: ActionItem, handlers: ActionHandlers | null, on
 
   if (stage === 'collect') {
     if (item.sentence && handoff) card.append(h('p', { class: 'ac-sentence' }, item.sentence));
-    if (handoff) card.append(disclosure(true) as Node);
+    if (handoff) {
+      // Nothing known yet: no disclosure. `append(null)` would draw the word "null".
+      const known = disclosure(true);
+      if (known) card.append(known);
+    }
     else if (known.length) {
       const group = h('div', { class: 'ac-group' }, h('div', { class: 'ac-eyebrow' }, 'What I have · tap to change'));
       known.forEach((f) => group.append(control(f, id, onChange, () => refresh())));

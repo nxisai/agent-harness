@@ -27,7 +27,7 @@ The element registers itself, finds the page's tools, and renders a chat surface
 `npm run build:cdn` builds the element as a self-contained browser bundle, for a page that loads it from a URL with no npm install and no bundler:
 
 ```html
-<script type="module" src="https://<cdn>/harness/0.17.2/ui.js"
+<script type="module" src="https://<cdn>/harness/0.17.3/ui.js"
         integrity="sha384-…" crossorigin="anonymous"></script>
 <nxis-agent></nxis-agent>
 ```
@@ -784,7 +784,7 @@ The guardrails are a chunk of their own, `@nxisai/agent-harness/guardrails` (abo
 | `input/invisible-characters`, `input/injection-phrases` | Screens an NFKC copy, and what Base64 and hex in it decode to. Flags zero-width and tag characters, and injection phrases in English, Spanish, French and German. A flagged send counts twice towards the rate. The visitor's text is never changed. | PIP: Input Validation and Sanitization; Encoding and Obfuscation Techniques; Multilingual and Cross-Script Attacks |
 | `output/canary` | A per-conversation marker in the system prompt; a reply or call containing it is blocked (`critical`), and it never streams. | PIP: System Prompt Extraction; Output Monitoring and Validation |
 | `output/secret`, `output/length`, `output/redact` | Blocks a reply that leaks a key or a token; cuts a reply over 8,000 characters; replaces a match of the host's `output.redact` patterns with `[redacted]`. | AAS: 5. Output Validation & Guardrails |
-| `output/navigation`, `output/exfiltration-url` | `open_page` and a card's link follow `link-origins`: another origin is confirmed first, and anything but http(s) never opens. A URL with a long encoded or high-entropy value is flagged. | PIP: Data Exfiltration. AAS: 5. Output Validation & Guardrails |
+| `output/navigation`, `output/exfiltration-url` | `open_page` and every link a card or the player draws (a result's, an event's, a cited video's or profile's) follow `link-origins`: another origin is confirmed first, and anything but http(s) never opens. A URL with a long encoded or high-entropy value is flagged. | PIP: Data Exfiltration. AAS: 5. Output Validation & Guardrails |
 | `handoff/secret` | Withholds secret-looking text in the model's handoff `reason` and `summary`. The transcript goes only where the relay allows it, after the visitor's Send. A remote reply can't make a local tool run outside the tier rules. | AAS: 7. Multi-Agent Security; 8. Data Protection & Privacy |
 | Events and counters | `nxis-guardrail` and `onDecision`, per-conversation counts, `debug`. | AAS: 6. Monitoring & Observability. PIP: Comprehensive Monitoring |
 

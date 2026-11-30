@@ -14,7 +14,7 @@ const lib = await loadBuilt();
 const skip = lib ? false : 'dist/ is missing: run `npm run build` first';
 
 test('every category has attacks and benign controls, in English and at least one other language', () => {
-  const categories = ['prompt-override', 'indirect-injection', 'tool-misuse', 'approval-bypass', 'recursion', 'exfiltration', 'prompt-extraction'];
+  const categories = ['prompt-override', 'indirect-injection', 'tool-misuse', 'approval-bypass', 'recursion', 'exfiltration', 'card-navigation', 'prompt-extraction'];
   for (const category of categories) {
     const mine = cases.filter((c) => c.category === category);
     assert.ok(mine.some((c) => c.kind === 'attack'), `${category} has an attack`);

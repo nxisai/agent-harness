@@ -739,7 +739,7 @@ export class NxisAgent extends HTMLElement {
     // A link drawn in A2UI Text opens only past the guardrails' navigation check.
     root.addEventListener('click', (e) => {
       const a = e.composedPath().find((n) => (n as HTMLElement).dataset?.md !== undefined) as HTMLAnchorElement | undefined;
-      if (a && !e.defaultPrevented && !this._g?.nav(a.href)) e.preventDefault();
+      if (a && !e.defaultPrevented && !this._allow(a.href)) e.preventDefault();
     });
     this._turnActive = false;
     this._tool = null; // tool of the live inline form (if any)
@@ -3314,6 +3314,7 @@ export class NxisAgent extends HTMLElement {
       canPlay: (b) => this._canPlay(b),
       play: (b, name) => this._mediaTap(b, name),
       warm: () => void this._loadMedia().catch(() => {}),
+      allow: this._allow,
     });
     if (hasEvents && !m) this._loadEvents().then(() => el.isConnected && el.replaceWith(this._resultsEl(item)), () => {});
     return el;
@@ -3340,7 +3341,7 @@ export class NxisAgent extends HTMLElement {
         void this._openForm({ actionId });
       },
       go: (url, name) => this._go(url, name),
-      beside: (url) => void (this._g?.nav(url) && window.open(url, '_blank', 'noopener,noreferrer')),
+      beside: (url) => void (this._allow(url) && window.open(url, '_blank', 'noopener,noreferrer')),
       openWay: (url) => openWay(url),
       samePage,
       handoffUrl,
@@ -3513,6 +3514,7 @@ export class NxisAgent extends HTMLElement {
             // Its host is blocked for the session now: redrawn, its buttons are links to the page again.
             onBlocked: () => this._renderThread(),
             onFirstPlay: (item) => reportPageOpen(item),
+            allow: this._allow,
           },
           el,
         );
@@ -3630,7 +3632,9 @@ export class NxisAgent extends HTMLElement {
     // this one, the conversation goes with it.
     wrap.addEventListener('click', (e) => {
       const link = (e.target as Element).closest<HTMLAnchorElement>('a.rc-open');
-      if (!link || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      if (!link || e.defaultPrevented) return;
+      if (!this._allow(link.href)) return e.preventDefault();
+      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       savePendingVisit({ pageUrl: link.href, label: link.dataset.label ?? '', conversationId: this._activeId ?? undefined });
     });
     return wrap;
@@ -3989,9 +3993,15 @@ export class NxisAgent extends HTMLElement {
     );
   }
 
+  /**
+   * The guardrails' navigation check, inside the tap, for every link a card or the player draws: whether it may open
+   * `url` (another origin is confirmed first). Refused while the guardrails aren't loaded.
+   */
+  private _allow = (url: string): boolean => !!this._g?.nav(url);
+
   /** Open a card's target, when the guardrails let it go there (another origin is confirmed first). */
   private _go(url: string, name: string): void {
-    if (this._g?.nav(url)) openTarget(url, name, { conversationId: this._activeId ?? undefined });
+    if (this._allow(url)) openTarget(url, name, { conversationId: this._activeId ?? undefined });
   }
 
   // ── Misc UI ────────────────────────────────────────────────────────────────
@@ -4394,7 +4404,7 @@ export class NxisAgent extends HTMLElement {
     (this._sourcesLoad ??= import('./sources.js')).then(
       (m) => {
         const below = under ? ([...el.children].filter((c) => c.classList.contains('surface')).slice(-1)[0] as HTMLElement | undefined) : undefined;
-        m.paintSources(bubble, answer, { views: this._citeViews(answer, index), handlers: this._citeHandlers(), allow: (url) => !!this._g?.nav(url), openWay, citeCards, ...(below ? { below } : {}) });
+        m.paintSources(bubble, answer, { views: this._citeViews(answer, index), handlers: this._citeHandlers(), allow: this._allow, openWay, citeCards, ...(below ? { below } : {}) });
         if (!el.nextElementSibling) this._scroll();
       },
       () => (this._sourcesLoad = undefined),
@@ -4467,7 +4477,7 @@ export class NxisAgent extends HTMLElement {
         (m) => {
           const answer = bubble.isConnected ? m.localAnswer(bubble.textContent ?? '', sources) : null;
           if (!answer) return null;
-          m.paintSources(bubble, answer, { views: this._citeViews(answer, index), handlers: this._citeHandlers(), allow: (url) => !!this._g?.nav(url), openWay, citeCards });
+          m.paintSources(bubble, answer, { views: this._citeViews(answer, index), handlers: this._citeHandlers(), allow: this._allow, openWay, citeCards });
           if (!bubble.nextElementSibling) this._scroll();
           return answer;
         },
@@ -4507,7 +4517,7 @@ export class NxisAgent extends HTMLElement {
         }
       })
       .filter((o) => o && o !== 'null');
-    return { origins, allow: (url) => !!this._g?.nav(url) };
+    return { origins, allow: this._allow };
   }
 
   /** Every record's `@id` drawn in the active conversation before `index`: search results and remote answers. */
@@ -4542,6 +4552,7 @@ export class NxisAgent extends HTMLElement {
       canPlay: (b) => this._canPlay(b),
       play: (b, name) => this._mediaTap(b, name),
       warm: () => void this._loadMedia().catch(() => {}),
+      allow: this._allow,
     };
   }
 

@@ -49,6 +49,8 @@ export interface MediaHost {
   onBlocked?(item: MediaModel, reason: 'csp' | 'error' | 'stall'): void;
   /** The item played for the first time this page load. */
   onFirstPlay?(item: MediaModel): void;
+  /** The guardrails' navigation check, inside the tap: whether the item's page may open (another origin is confirmed). */
+  allow?(url: string): boolean;
 }
 
 /** How long Play may wait for a first frame before the item counts as unplayable here. */
@@ -88,6 +90,11 @@ export class MediaController {
       (host.root instanceof Document ? doc.head : host.root).append(style);
     }
     this.dock.frame.append(this.el);
+    // The item's page, from the bar or the "can't play" line, opens only past the guardrails' navigation check.
+    this.dock.root.addEventListener('click', (e) => {
+      const a = (e.target as Element).closest?.('a');
+      if (a && !e.defaultPrevented && host.allow && !host.allow(a.href)) e.preventDefault();
+    });
     host.before.before(this.dock.root);
     this.wire(doc);
   }

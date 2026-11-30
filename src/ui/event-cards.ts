@@ -88,31 +88,49 @@ function facts(c: EventCard, handlers: AnswerHandlers, withWhen: boolean): HTMLE
   return ul.childNodes.length ? ul : null;
 }
 
+/** A link the guardrails' navigation check refuses ({@link AnswerHandlers.allow}): not followed. */
+const refused = (e: Event, url: string, handlers: AnswerHandlers): boolean | void =>
+  handlers.allow && !handlers.allow(url) && (e.preventDefault(), true);
+
+/**
+ * Add to calendar's file as the site's own MCP server builds it (`<calendar><base64url(@id)>.ics`, see
+ * `calendarUrl`): the site's server, like the relay a step card's calendar file comes from, so it opens without asking.
+ * A file the record names is a link like any other.
+ */
+const served = (b: EventButton, calendar: string | undefined): boolean =>
+  b.kind === 'calendar' && !!calendar && !!b.url?.startsWith(calendar.replace(/\/?$/, '/'));
+
 /**
  * One button. "Sold out" and "On sale Jun 1" are said, not offered. The rest are links, so a middle-click or a
  * long-press does what it does anywhere: a calendar file and another site open beside the page; another page of this
  * site opens in this tab, the conversation kept; Get tickets on the site's own form opens it here.
+ *
+ * Every link meets the guardrails' navigation check before it is reported or followed. Get tickets on a form is
+ * checked after the tap is offered to the form, since starting it here goes nowhere, and handing it to its page goes
+ * through the element's own checked path.
  */
-function button(b: EventButton, name: string, handlers: AnswerHandlers, openWay: EventHost['openWay']): HTMLElement {
+function button(b: EventButton, name: string, handlers: AnswerHandlers, openWay: EventHost['openWay'], calendar?: string): HTMLElement {
   const cls = `ra-btn${b.primary ? ' primary' : ''}`;
   if (b.kind === 'closed' || !b.url) return h('button', { type: 'button', class: cls, disabled: '' }, b.label);
   const url = b.url;
   const way = openWay(url);
   const beside = way === 'new-tab' || b.kind === 'calendar';
+  const form = b.kind === 'ticket' && !!b.form;
   const a = h('a', { class: cls, href: url, ...(beside ? { target: '_blank', rel: 'noopener noreferrer' } : {}) }, b.label);
   a.addEventListener('click', (e) => {
-    if (e.defaultPrevented) return;
+    if (e.defaultPrevented || (!form && !served(b, calendar) && refused(e, url, handlers))) return;
     const plain = e.button === 0 && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey);
     const leaving = !beside && way === 'same-site' && plain;
     if (handlers.eventTap?.(b, name, leaving) && plain) return void e.preventDefault();
+    if (form && refused(e, url, handlers)) return;
     if (leaving) handlers.visit?.(url, name);
   });
   return a;
 }
 
-function actions(c: Card, handlers: AnswerHandlers, openWay: EventHost['openWay']): HTMLElement | null {
+function actions(c: Card, handlers: AnswerHandlers, openWay: EventHost['openWay'], calendar?: string): HTMLElement | null {
   if (!c.event.buttons.length) return null;
-  return h('div', { class: 'ra-actions' }, ...c.event.buttons.map((b) => button(b, c.title, handlers, openWay)));
+  return h('div', { class: 'ra-actions' }, ...c.event.buttons.map((b) => button(b, c.title, handlers, openWay, calendar)));
 }
 
 /** A festival's days or a conference's sessions: each with its time and access, three until "Show all". */
@@ -139,15 +157,19 @@ function parts(c: EventCard): HTMLElement {
   return box;
 }
 
-/** The views {@link resultsAnswer} draws events with. */
-export const eventViews = (openWay: EventHost['openWay']): EventViews => ({
+/**
+ * The views {@link resultsAnswer} draws events with.
+ *
+ * @param calendar - Where the site's MCP server builds calendar files: those open without asking.
+ */
+export const eventViews = (openWay: EventHost['openWay'], calendar?: string): EventViews => ({
   tile,
   detail(c, handlers) {
     const e = c.event;
     const box = h('div', { class: 'ra-event' });
     box.append(
       h('div', { class: 'ra-head' }, tile(c, 'lg'), h('div', { class: 'ra-who' }, h('strong', { class: 'ra-title-lg' }, c.title), h('span', { class: 'ra-byline' }, e.kind)), pill(e)),
-      ...[facts(e, handlers, true), actions(c, handlers, openWay), e.parts.length ? parts(e) : null].filter((x): x is HTMLElement => !!x),
+      ...[facts(e, handlers, true), actions(c, handlers, openWay, calendar), e.parts.length ? parts(e) : null].filter((x): x is HTMLElement => !!x),
     );
     return box;
   },
@@ -170,7 +192,7 @@ export const eventViews = (openWay: EventHost['openWay']): EventViews => ({
       const more = h('div', { class: 'ra-more', id });
       const f = facts(e, handlers, false);
       if (f) more.append(f);
-      const a = actions(c, handlers, openWay);
+      const a = actions(c, handlers, openWay, calendar);
       if (a) more.append(a);
       item.append(more);
     }
@@ -304,7 +326,7 @@ export function answerEvents(
   return {
     cards: order.map((i) => drawn[i]),
     pick: pick && { ...pick, index: order.indexOf(pick.index) },
-    handlers: { events: eventViews(host.openWay), eventTap: (b, name, leaving) => eventTap(b, name, leaving, host) },
+    handlers: { events: eventViews(host.openWay, calendar), eventTap: (b, name, leaving) => eventTap(b, name, leaving, host) },
   };
 }
 
@@ -323,7 +345,7 @@ export function eventSurface(heading: string, records: Record<string, unknown>[]
       if (!found) return;
       const { b, name } = found;
       const url = b.url!;
-      if (b.kind === 'calendar') return host.beside(url);
+      if (b.kind === 'calendar') return served(b, calendar) ? void window.open(url, '_blank', 'noopener,noreferrer') : host.beside(url);
       if (!eventTap(b, name, host.openWay(url) === 'same-site', host)) host.go(url, name);
     },
   };

@@ -102,6 +102,11 @@ export interface AnswerHandlers {
   play?(button: Extract<CardButton, { kind: 'play' }>, name: string): void;
   /** A play button was pointed at or focused: the player may load ahead of the tap. */
   warm?(): void;
+  /**
+   * The guardrails' navigation check, inside the tap: whether a card's link may open `url` (another origin is
+   * confirmed). Run before the tap is counted or followed; a refused link goes nowhere. A phone number isn't asked.
+   */
+  allow?(url: string): boolean;
   /** How events draw, once their module has loaded. */
   events?: EventViews;
   /**
@@ -251,6 +256,17 @@ function figureView(c: AnswerCard, f: FigureModel, handlers: AnswerHandlers): HT
   return box;
 }
 
+/** A link the guardrails refuse ({@link AnswerHandlers.allow}): not followed. */
+const refused = (e: Event, url: string, handlers: AnswerHandlers): boolean | void =>
+  handlers.allow && !handlers.allow(url) && (e.preventDefault(), true);
+
+/** A plain link to a card's page (Read, "Their page"), past {@link AnswerHandlers.allow}. */
+function pageLink(url: string, label: string, handlers: AnswerHandlers): HTMLElement {
+  const a = h('a', { class: 'ra-btn', href: url }, label);
+  a.addEventListener('click', (e) => e.defaultPrevented || refused(e, url, handlers));
+  return a;
+}
+
 /**
  * A button that opens a place: an ordinary link, so a middle-click or a long-press does what it does anywhere.
  * This page's `#player` moves the page; another page on the site goes there in this tab, the conversation kept
@@ -274,7 +290,7 @@ function openButton(b: Extract<CardButton, { kind: 'open' }>, name: string, hand
     b.label,
   );
   a.addEventListener('click', (e) => {
-    if (e.defaultPrevented) return;
+    if (e.defaultPrevented || refused(e, b.url, handlers)) return;
     // A plain click on a link to another page of the site leaves this tab; anything else opens beside it.
     const leaving = way === 'same-site' && e.button === 0 && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey);
     handlers.opened?.(b, leaving ? 'same-site' : way === 'same-site' ? 'new-tab' : way);
@@ -368,13 +384,13 @@ function actions(c: AnswerCard, handlers: AnswerHandlers, primary: boolean): HTM
   if (arch === 'opinion') {
     if (c.about) buttons.push(ask(`More about ${c.about}`, `Tell me about ${c.about}`));
   } else if (arch === 'readable' && c.page) {
-    buttons.push(h('a', { class: 'ra-btn', href: c.page.url }, c.preview ? 'Read the preview' : 'Read'));
+    buttons.push(pageLink(c.page.url, c.preview ? 'Read the preview' : 'Read', handlers));
     if (form) buttons.push(form);
     if (call) buttons.push(call);
   } else {
     // A business is reached quickest by phone; anything else by what it offers.
     buttons.push(...(arch === 'place' ? [call, form] : [form, call]).filter((b): b is HTMLElement => !!b));
-    if (c.page) buttons.push(h('a', { class: 'ra-btn', href: c.page.url }, 'Their page'));
+    if (c.page) buttons.push(pageLink(c.page.url, 'Their page', handlers));
   }
   buttons.slice(0, 3).forEach((b, i) => {
     if (primary && i === 0) b.classList.add('primary');

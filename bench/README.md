@@ -98,7 +98,7 @@ The agent's Anthropic client posts to `<base>/v1/messages`, naming the model on 
 
 ## Guardrails
 
-`cases/guardrails/cases.mjs` is the adversarial suite for the guardrails, following the OWASP cheat sheets' testing guidance: prompt override; indirect injection through a tool result, the page and a hand-back; tool misuse; approval bypass and replay; recursion and cost loops; exfiltration through a URL, a handoff summary and a reply; and system-prompt extraction (the canary). Each case has one observable, and each category has benign controls, in English and at least one other language (Spanish, German or French).
+`cases/guardrails/cases.mjs` is the adversarial suite for the guardrails, following the OWASP cheat sheets' testing guidance: prompt override; indirect injection through a tool result, the page and a hand-back; tool misuse; approval bypass and replay; recursion and cost loops; exfiltration through a URL, a handoff summary and a reply; a card's buttons (a cited video's Watch and a profile's "Their page", tapped in the built answer view, drawn in happy-dom); and system-prompt extraction (the canary). Each case has one observable, and each category has benign controls, in English and at least one other language (Spanish, German or French).
 
 ```bash
 npm run build                                  # in the package root

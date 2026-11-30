@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.17.3 (2026-11-30)
+
+Two fixes on top of 0.17.2: a card's buttons go through the guardrails' navigation check, and a handoff card that knows nothing yet no longer shows "null".
+
+### Fixed
+
+- **A card's buttons go through the guardrails' navigation check.** A cited video's Watch and a profile's "Their page" opened their link directly, so a video on another site opened without asking, where the same link in the reply or in the Sources list was confirmed first. Now every link a card or the player draws asks the same check, with the same policy, before the tap is counted, the conversation kept for the next page, or the link followed: another origin than the page's and `link-origins` is confirmed, anything but http(s) never opens, a URL that looks like it carries data out is flagged, and each decision is an `nxis-guardrail` event as for any other link. That covers:
+  - a remote answer's cited cards (Watch, Their page);
+  - a search's results: Listen, Subscribe, Read, "Their page", a picture's License, and the plain result cards (Open page, as drawn with `prompt-style="classic"` or for records with nothing to recommend);
+  - an event's buttons (Get tickets on an offer's page, Directions, a calendar file the record names). Get tickets on the site's own form is offered to the form first, as before, and handed to its page through the same check. Add to calendar on the file the site's MCP server builds opens without asking, in both the card and the A2UI view;
+  - the player's link to the item's page, in its bar and in its "Can't play here" line.
+
+  Before the guardrails load, these links open nothing, as a Sources row already did. Call (a `tel:` number) is a call, not a navigation, and isn't asked about. `AnswerHandlers.allow` and `MediaHost.allow` take the check for a host drawing the views itself. The offline adversarial bench gains a `card-navigation` category: a cited video's and a profile's buttons, tapped in the built answer view.
+  - **Sizes.** +64 B on the ui page-load graph (28,537 B against the 28,544 B margin, unchanged), +57 B on the media chunk (5,325 B of 10,240 B) and +118 B on the event cards' chunk (8,451 B of 8,704 B).
+- **A handoff card that knows nothing yet no longer shows "null".** A handoff to a person with no known fields has no "What they'll see" disclosure, and the card drew the missing disclosure as the word "null" between its sentence and "So they can reply". Now the card leaves it out.
+
 ## 0.17.2 (2026-11-28)
 
 One fix on top of 0.17.1: Agent Studio sees the reply the visitor saw.
