@@ -16,9 +16,10 @@ import {
   type A2AStreamResponse,
   type HandoffEvent,
 } from '../src/handoff/index';
-import { feedbackState } from '../src/ui/feedback';
+import { FEEDBACK_CSS, feedbackState } from '../src/ui/feedback';
 // @ts-expect-error The bench is plain JavaScript, with no declarations.
 import { AGENT_HOST, clickFeedback, FEEDBACK_SELECTOR } from '../bench/runner/remote.mjs';
+import { adoptedCss } from '../src/ui/adopt-css';
 
 const ext = (data: Record<string, unknown>) => ({ data, mediaType: 'application/json', metadata: { extension: HANDOFF_EXTENSION } });
 const HOWTO = { '@id': 'https://fixture.example/help/x200-filter', '@type': 'HowTo', name: 'Replacing the X200 filter', url: 'https://fixture.example/help/x200-filter' };
@@ -154,7 +155,7 @@ describe('the controls in the thread', () => {
       ['down', 'Not helpful', 'false', false, 'button'],
     ]);
     expect(root.querySelector(FEEDBACK_SELECTOR('up'))).toBe(buttons(root)[0]);
-    expect(root.querySelector('style[data-fb]')).not.toBeNull();
+    expect(adoptedCss(root)).toContain(FEEDBACK_CSS);
     // Each draws an icon, not an emoji: an outline one at rest and a solid one for pressed, hidden from assistive
     // technology (the button's label names it), drawn in the button's own colour.
     for (const b of buttons(root)) {

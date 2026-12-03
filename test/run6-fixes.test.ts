@@ -21,6 +21,7 @@ import { STEPS_CATALOG, type SurfaceAction } from '../src/a2ui/steps';
 import { Surfaces, type SurfacesHost } from '../src/ui/surfaces';
 import { SLOTS } from './fixtures/surfaces';
 import { NxisAgent } from '../src/ui/agent';
+import { adoptedCss } from '../src/ui/adopt-css';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -189,7 +190,7 @@ describe('a card whose agent has ended', () => {
     await sleep(80);
     expect(controls().every((b) => b.disabled)).toBe(true);
     expect(el.querySelector('.surface')!.hasAttribute('data-stale')).toBe(true);
-    expect(document.head.querySelector('style[data-surfaces]')!.textContent).toContain('.surface[data-stale] { opacity: .4; filter: grayscale(1); cursor: not-allowed; }');
+    expect(adoptedCss(document)).toContain('.surface[data-stale] { opacity: .4; filter: grayscale(1); cursor: not-allowed; }');
 
     live = true;
     s.sync();

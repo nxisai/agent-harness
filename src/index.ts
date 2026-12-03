@@ -16,6 +16,8 @@
  * @module
  */
 
+// First, before anything loads the MCP SDK: no `eval` probe under a strict Content Security Policy.
+import './harness/tools/no-eval.js';
 export { AgentHarness } from './harness/harness.js';
 
 // ── Model providers ──────────────────────────────────────────────────────────

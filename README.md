@@ -27,7 +27,7 @@ The element registers itself, finds the page's tools, and renders a chat surface
 `npm run build:cdn` builds the element as a self-contained browser bundle, for a page that loads it from a URL with no npm install and no bundler:
 
 ```html
-<script type="module" src="https://<cdn>/harness/0.17.3/ui.js"
+<script type="module" src="https://<cdn>/harness/0.17.4/ui.js"
         integrity="sha384-…" crossorigin="anonymous"></script>
 <nxis-agent></nxis-agent>
 ```
@@ -842,6 +842,22 @@ The adversarial suite, `bench/cases/guardrails/*`, runs offline with `node bench
 - WebGPU: Chrome or Edge 113+, or Safari 18+.
 - Model weights: fetched on first use (gigabytes on a first run, then cached).
 - Tools: `document.modelContext` from `nxis.js` or a browser extension, or a remote MCP server discoverable through the [`.well-known` files](#mcp-discovery-files) the site serves.
+
+### Content Security Policy
+
+The chat runs under a strict policy, with no `'unsafe-inline'` for styles and no `'unsafe-eval'`, when it uses a model proxy:
+
+```
+default-src 'self'; img-src 'self' data:; style-src 'self';
+script-src 'self' <harness origin>; connect-src 'self' <harness origin> <MCP server origin>
+```
+
+- **Styles.** Every stylesheet the chat adds is a constructable stylesheet (`new CSSStyleSheet()`), adopted by its shadow root, or by the document for what it draws in the page's DOM. One sheet per module is shared by every element on the page. Values that change, such as a progress bar's width, are set through CSSOM. A policy doesn't apply to either. Chrome 73+, Firefox 101+ and Safari 16.4+ construct stylesheets. An older browser gets `<style>` elements instead, which a strict policy would block.
+- **Scripts.** The MCP client checks tool results with `@cfworker/json-schema`, which doesn't compile schemas into code, and zod's JIT is off. Nothing in the chat evaluates a string.
+- **Origins.** Add a handoff relay or a model proxy on another origin to `connect-src`, and image hosts your records use to `img-src`.
+- **On-device model.** This isn't covered. `LocalGemmaProvider` loads Transformers.js from `cdn.jsdelivr.net` and compiles WebAssembly, so it also needs that origin and `'wasm-unsafe-eval'` in `script-src`, and the weights' host in `connect-src`.
+
+`npm run check:csp` loads the CDN build on a page with the policy above and fails on any violation (see `bench/runner/csp-check.mjs`).
 
 ## Troubleshooting and gotchas
 

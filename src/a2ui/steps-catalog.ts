@@ -41,6 +41,8 @@ export interface StepsKit {
   html: any;
   unsafeCSS: any;
   nothing: any;
+  /** Sets CSS properties through CSSOM (src/a2ui/css-props.ts): a style attribute is blocked by a strict CSP. */
+  cssProps: (props: Record<string, string | null | undefined>) => unknown;
 }
 
 /** Event a component sends up (composed) for the page to handle: a Source marker, or a link to open. */
@@ -220,7 +222,7 @@ let built: any = null;
  */
 export function stepsCatalog(kit: StepsKit): any {
   if (built) return built;
-  const { A2uiLitElement, A2uiController, Catalog, basicCatalog, z, html, unsafeCSS, nothing } = kit;
+  const { A2uiLitElement, A2uiController, Catalog, basicCatalog, z, html, unsafeCSS, nothing, cssProps } = kit;
   const styles = unsafeCSS(STYLES);
   const icon = (d: string, cls = '') =>
     d === ICONS.done
@@ -589,7 +591,7 @@ export function stepsCatalog(kit: StepsKit): any {
       const error = errorOf(p);
       return html`<div class="fld">
         ${label ? named(label, p, 'span') : nothing}
-        <div class=${seg ? 'seg' : 'chips'} style=${seg ? `--n:${shown.length}` : ''} role="group" aria-labelledby=${label ? id : nothing} aria-label=${label ? nothing : 'Choices'}
+        <div class=${seg ? 'seg' : 'chips'} ${cssProps({ '--n': seg ? String(shown.length) : null })} role="group" aria-labelledby=${label ? id : nothing} aria-label=${label ? nothing : 'Choices'}
           aria-describedby=${error ? 'err' : nothing} aria-required=${p.required === true ? 'true' : nothing}>
           ${shown.map(
             (o) => html`<button type="button" class="chip" aria-pressed=${String(chosen.has(o.value))} @click=${() => pick(o)}>
@@ -614,7 +616,7 @@ export function stepsCatalog(kit: StepsKit): any {
       const title = str(p.title);
       return html`<div class="sh">
         <div class="top"><span class="where">${where}</span>${title ? html`<span class="job">${title}</span>` : nothing}</div>
-        <div class="bars" style=${`--n:${of}`} role="progressbar" aria-valuemin="1" aria-valuemax=${of} aria-valuenow=${step}
+        <div class="bars" ${cssProps({ '--n': String(of) })} role="progressbar" aria-valuemin="1" aria-valuemax=${of} aria-valuenow=${step}
           aria-valuetext=${[where, title].filter(Boolean).join(': ')} aria-label="Progress">
           ${Array.from({ length: of }, (_, i) => html`<i class=${i < step ? 'on' : ''}></i>`)}
         </div></div>`;

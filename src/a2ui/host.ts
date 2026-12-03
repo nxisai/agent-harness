@@ -19,9 +19,11 @@ import '@a2ui/lit/v0_9';
 import './define-restore.js';
 import { html, nothing, unsafeCSS } from 'lit';
 import { z } from 'zod';
+import { cssProps } from './css-props.js';
 
 import type { A2uiMessage } from './emit.js';
 import { toV09 } from './to-v09.js';
+import { resultsCatalog } from './image.js';
 
 /** No theme on the surfaces drawn here: the element's tokens (its accent) style them, and an inline primary color would win. */
 const NO_THEME = { primaryColor: null };
@@ -31,7 +33,7 @@ import type { StepsKit } from './steps-catalog.js';
  * What the steps catalog (a target's step surfaces, `steps-catalog.ts`) is built from. Handed to its lazy chunk
  * rather than imported there, so the renderer, Lit and zod stay in one chunk with the rest of the page-load code.
  */
-export const stepsKit: StepsKit = { A2uiLitElement, A2uiController, Catalog, basicCatalog, functions: BASIC_FUNCTIONS as any[], z, html, unsafeCSS, nothing };
+export const stepsKit: StepsKit = { A2uiLitElement, A2uiController, Catalog, basicCatalog, functions: BASIC_FUNCTIONS as any[], z, html, unsafeCSS, nothing, cssProps };
 
 /** A live A2UI surface, and the handle used to tear it down. */
 export interface MountedSurface {
@@ -51,13 +53,14 @@ export interface MountedSurface {
  *
  * @param onAction - Called when the renderer dispatches a button action. The
  * event carries whatever `action.event.context` the emitter attached.
- * @param catalog - What the surface is drawn with: the basic catalog, or the steps catalog.
+ * @param catalog - What the surface is drawn with: by default the basic catalog with the harness's own Image
+ * (src/a2ui/image.ts, which writes no style attribute), or the steps catalog.
  */
 export function mountSurface(
   container: HTMLElement,
   messages: A2uiMessage[],
   onAction?: (event: any) => void,
-  catalog: unknown = basicCatalog,
+  catalog: unknown = resultsCatalog(stepsKit),
 ): MountedSurface | null {
   const processor = new MessageProcessor(
     [catalog as any],

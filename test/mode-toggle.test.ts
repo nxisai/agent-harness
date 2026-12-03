@@ -8,6 +8,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '../src/ui/agent';
+import { adoptedCss } from '../src/ui/adopt-css';
 
 const KEY = 'nxis-agent:mode';
 
@@ -113,7 +114,7 @@ describe('the toggle', () => {
     expect(b.disabled).toBe(false);
     // Nothing takes it out of the tab order, and it has a visible focus ring.
     expect(b.hasAttribute('tabindex')).toBe(false);
-    expect(el.shadowRoot.querySelector('style').textContent).toMatch(/\.modebtn:focus-visible[^{]*\{\s*outline: 2px solid/);
+    expect(adoptedCss(el.shadowRoot)).toMatch(/\.modebtn:focus-visible[^{]*\{\s*outline: 2px solid/);
     b.focus();
     expect(el.shadowRoot.activeElement).toBe(b);
     // Enter and Space press a native <button> as a click; no key handler of its own to double it.

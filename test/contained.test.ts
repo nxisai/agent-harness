@@ -9,6 +9,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '../src/ui/agent';
+import { adoptedCss } from '../src/ui/adopt-css';
 
 let narrow = false;
 let fetchSpy: ReturnType<typeof vi.fn>;
@@ -50,7 +51,7 @@ function mount(attrs: Record<string, string> = { contained: '' }, provider: any 
   return el;
 }
 const $ = (el: any, sel: string): HTMLElement => el.shadowRoot.querySelector(sel);
-const css = (el: any): string => el.shadowRoot.querySelector('style').textContent;
+const css = (el: any): string => adoptedCss(el.shadowRoot);
 /** The conversations' storage key (CONV_KEY in agent.ts). */
 const CONV_KEY = 'nxis-listings-agent-conversations';
 /** The turn finished: an assistant line follows the visitor's (a bare page has no tools, and says so). */

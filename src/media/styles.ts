@@ -40,3 +40,37 @@ export const MEDIA_DOCK_CSS = `
 .md-mini:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
 @media (prefers-reduced-motion: reduce) { .md-dock *, .md-mini { transition: none !important; animation: none !important; } }
 `;
+
+/** Each document's dock sheet. */
+const sheets = new WeakMap<Document, CSSStyleSheet>();
+
+/**
+ * Apply the dock's styles to `root` once, as a constructable stylesheet, so they apply under a Content Security
+ * Policy without `'unsafe-inline'` for styles; a `<style data-media-dock>` where a browser can't construct sheets.
+ * The chat's own src/ui/adopt-css.ts does the same; this module keeps its own copy, since it imports nothing from
+ * the chat at run time (it is a lazy chunk).
+ */
+export function adoptDockCss(root: ShadowRoot | Document): void {
+  const doc = root.nodeType === 9 ? (root as Document) : root.ownerDocument!;
+  let sheet = sheets.get(doc) ?? null;
+  const Sheet = doc.defaultView?.CSSStyleSheet as typeof CSSStyleSheet | undefined;
+  if (!sheet && 'adoptedStyleSheets' in root && typeof Sheet?.prototype?.replaceSync === 'function') {
+    try {
+      sheet = new Sheet();
+      sheet.replaceSync(MEDIA_DOCK_CSS);
+      sheets.set(doc, sheet);
+    } catch {
+      sheet = null;
+    }
+  }
+  if (sheet && 'adoptedStyleSheets' in root) {
+    if (!root.adoptedStyleSheets.includes(sheet)) root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
+    return;
+  }
+  const into = root.nodeType === 9 ? doc.head : root;
+  if (into.querySelector('style[data-media-dock]')) return;
+  const style = doc.createElement('style');
+  style.setAttribute('data-media-dock', '');
+  style.textContent = MEDIA_DOCK_CSS;
+  into.append(style);
+}

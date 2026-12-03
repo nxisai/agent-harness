@@ -13,6 +13,8 @@
  * @module
  */
 
+import { adoptCssFor } from './adopt-css.js';
+
 /** How links and headings are drawn. */
 export interface MdOptions {
   /** A link's node: an anchor when the page allows `href`, else null, and the source is drawn as written. */
@@ -159,14 +161,7 @@ export function mdHtml(text: string, opts: MdOptions = {}): string {
 /** Append `text` to a bubble as markdown, with the bubble's markdown styles in its root once. */
 export function mdFill(el: HTMLElement, text: string, opts: MdOptions = {}): void {
   const doc = el.ownerDocument;
-  const root = el.getRootNode();
-  const styles = root instanceof ShadowRoot ? root : doc.head;
-  if (!styles.querySelector('style[data-md]')) {
-    const style = doc.createElement('style');
-    style.dataset.md = '';
-    style.textContent = MD_CSS;
-    styles.append(style);
-  }
+  adoptCssFor(el, 'md', MD_CSS);
   el.classList.add('md');
   el.append(mdNodes(doc, text.replace(/^\n+|\n+$/g, ''), opts));
 }

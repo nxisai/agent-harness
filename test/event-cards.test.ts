@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import F from './fixtures/wrenfield-records.json';
 import { compact } from '../src/harness/entity';
 import { eventCard, type EventButton } from '../src/harness/happening';
-import { answerEvents, eventSurface, eventTap, type EventHost } from '../src/ui/event-cards';
+import { answerEvents, eventSurface, eventTap, EVENT_CARDS_CSS, type EventHost } from '../src/ui/event-cards';
 import { resultsAnswer, type AnswerCard, type AnswerHandlers } from '../src/ui/result-pick';
 import { handoffUrl } from '../src/harness/tools/inbound';
 import { openWay } from '../src/harness/tools/open-target';
@@ -17,6 +17,7 @@ import { pageOpenReport, reportPageOpen, setPageOpenReporter, takeReportToken, t
 import { calendarBase } from '../src/harness/tools/source';
 import { savePendingVisit } from '../src/harness/tools/pending-action';
 import '../src/ui/agent';
+import { adoptedCss } from '../src/ui/adopt-css';
 
 type Obj = Record<string, any>;
 const P = F.page as unknown as Record<string, Obj>;
@@ -282,7 +283,7 @@ describe('in the element', () => {
     el._renderThread();
     const thread = () => el.shadowRoot.querySelector('.thread') as HTMLElement;
     await vi.waitFor(() => expect(thread().querySelector('.ra-date')).not.toBeNull(), { timeout: 5000 });
-    expect(el.shadowRoot.querySelector('style[data-ev]')).not.toBeNull();
+    expect(adoptedCss(el.shadowRoot)).toContain(EVENT_CARDS_CSS);
     const rows = [...thread().querySelectorAll('.ra-row strong')].map((s) => s.textContent);
     expect(rows).toEqual(['Field Days Denver', 'Open Signal Denver']);
     // Opened, the first row's buttons.

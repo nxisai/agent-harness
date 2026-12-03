@@ -12,6 +12,7 @@ import { stepsCatalog } from '../src/a2ui/steps-catalog';
 import { STEPS_CATALOG, type SurfaceAction } from '../src/a2ui/steps';
 import { Surfaces, type SurfacesHost } from '../src/ui/surfaces';
 import { ESTIMATE, SLOTS } from './fixtures/surfaces';
+import { adoptedCss } from '../src/ui/adopt-css';
 
 afterEach(() => {
   document.body.innerHTML = '';
@@ -81,7 +82,7 @@ describe('a superseded surface', () => {
     expect(slots.hasAttribute('inert')).toBe(true);
     expect(slots.hasAttribute('data-stale')).toBe(true);
     expect(b.el.querySelector('.surface')!.hasAttribute('data-stale')).toBe(false);
-    expect(document.head.querySelector('style[data-surfaces]')!.textContent).toContain('.surface[data-stale] { opacity: .4; filter: grayscale(1); cursor: not-allowed; }');
+    expect(adoptedCss(document)).toContain('.surface[data-stale] { opacity: .4; filter: grayscale(1); cursor: not-allowed; }');
     // Even if a press reached it, nothing is sent.
     deepAll<HTMLButtonElement>(a.el, 'nxis-step-windowgrid button.opt')[0].click();
     await sleep(10);

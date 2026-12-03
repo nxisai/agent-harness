@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.17.4 (2026-12-02)
+
+The chat now runs under a strict Content Security Policy: no `'unsafe-inline'` for styles and no `'unsafe-eval'`. On top of 0.17.3.
+
+### Fixed
+
+- **The chat is styled on a page whose Content Security Policy allows no inline styles.** Under `style-src 'self'`, the browser blocked the chat's stylesheet (a `<style>` element in its shadow root), the styles of the event cards, markdown, Sources, feedback controls, step surfaces and the player, and the `style` attributes on the steps' progress bar and segmented control and the metrics card's bars, so the chat drew partly unstyled. Now:
+  - every stylesheet is a constructable stylesheet, adopted by the shadow root, or by the document for what is drawn in the page's DOM. There's one per module, shared by every element on the page. The shadow root's `:host { all: initial }` reset still comes first;
+  - widths and the steps' `--n` are set through CSSOM. The step components bind them with a directive that never writes a `style` attribute (Lit's `styleMap` writes one on its first render);
+  - the harness draws A2UI's Image with its own component (`nxis-a2ui-image`) instead of the library's, whose `styleMap` writes a `style` attribute. It takes the basic Image's schema and styles (the same `--a2ui-image-*` properties and variants) and sets `object-fit` through CSSOM, so a picture drawn by the renderer (`a2ui="a2ui-results"`, and the `@nxisai/agent-harness/a2ui` surfaces mounted with `mountSurface`) keeps its fit. Surfaces draw from the basic catalog with that one component replaced, under the basic catalog's id, so existing messages are unchanged;
+  - the player's styles have their own key. They shared the markdown's, so a reply drawn as markdown before the first Play left the player unstyled.
+
+  A browser without constructable stylesheets (before Chrome 73, Firefox 101 and Safari 16.4) gets `<style>` elements as before. `npm run check:csp` now fails on any violation. It runs event cards, a markdown reply with Sources, a picture, a handoff answer with 👍 and 👎, and the step surfaces on the strict page, and compares their computed styles with the same page allowing `'unsafe-inline'`. The README has a Content Security Policy section.
+
+- **The chat lists a site's tools on a page whose Content Security Policy has no `'unsafe-eval'`.** The MCP client checked each tool's results against its output schema with Ajv, which compiles every schema with `new Function`. Under a `script-src` without `'unsafe-eval'`, `tools/list` threw, every page load logged the blocked eval, and the harness fell back to the server card's tool names without output validation. Now:
+  - the client validates with `@cfworker/json-schema`, which interprets a schema rather than compiling it. A result that doesn't match its tool's output schema is still rejected;
+  - zod's JIT is off (`jitless`), so its probe for `eval` no longer reports a `script-src` violation as the MCP SDK loads. Parsing is the same without it;
+  - Ajv is no longer in the browser bundle. The CDN build leaves out the SDK's default validator, and the size budget fails if Ajv comes back.
+
+  `@modelcontextprotocol/sdk` now needs `^1.21.0`, the first release with the `jsonSchemaValidator` option and its `@cfworker/json-schema` validator, and `@cfworker/json-schema` is a dependency. `npm run check:csp` loads the CDN build on a page with a strict policy, runs a turn that calls a tool on a stub MCP server, and fails on any violation.
+  - **Sizes.** The ui page-load graph is 34,111 B smaller (258.4 to 225.1 KB gzip), so 5,570 B under its baseline. The CDN build's `ui.js` goes from 894,375 to 783,856 B (254,405 to 220,294 B gzip).
+
 ## 0.17.3 (2026-11-30)
 
 Two fixes on top of 0.17.2: a card's buttons go through the guardrails' navigation check, and a handoff card that knows nothing yet no longer shows "null".

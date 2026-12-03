@@ -12,6 +12,7 @@
  */
 import type { HandoffSession } from '../handoff/controller.js';
 import type { HandoffAnswer } from '../handoff/envelope.js';
+import { adoptCssFor } from './adopt-css.js';
 
 /** 👍 or 👎. */
 export type Vote = 'up' | 'down';
@@ -89,14 +90,7 @@ const painted = new Map<HTMLElement, () => FeedbackState>();
 export function paintFeedback(answer: HTMLElement, item: FeedbackItem, host: FeedbackHost): void {
   const state = () => feedbackState(item, host.session());
   const doc = answer.ownerDocument;
-  const root = answer.getRootNode();
-  const styles = root instanceof ShadowRoot ? root : doc.head;
-  if (!styles.querySelector('style[data-fb]')) {
-    const style = doc.createElement('style');
-    style.dataset.fb = '';
-    style.textContent = FEEDBACK_CSS;
-    styles.append(style);
-  }
+  adoptCssFor(answer, 'fb', FEEDBACK_CSS);
   for (const old of answer.querySelectorAll('.fb')) old.remove();
   const group = doc.createElement('div');
   group.className = 'fb';

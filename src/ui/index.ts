@@ -14,6 +14,8 @@
  *
  * @module
  */
+// First, before anything loads the MCP SDK: no `eval` probe under a strict Content Security Policy.
+import '../harness/tools/no-eval.js';
 export { NxisAgent, NxisAgentFullscreen } from './agent.js';
 export type { AgentPreferences, AgentDefinition } from './agent.js';
 export {

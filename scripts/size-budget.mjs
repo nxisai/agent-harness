@@ -11,6 +11,9 @@
 //   - the media module (`src/media/*`, the `./media` subpath) must never be in it: it loads with a dynamic
 //     `import()` on the first Play tap, and its chunk, with whatever it alone pulls in, stays under `mediaMaxBytes`;
 //   - hls.js may never be in it (the site injects its own loader; nothing here bundles one);
+//   - Ajv may never be in any chunk: it compiles schemas with `new Function`, which a strict Content Security Policy
+//     blocks, so the MCP client validates with `@cfworker/json-schema` (scripts/bundle-options.mjs drops the SDK's
+//     default);
 //   - the main entry (`@nxisai/agent-harness`) may not reach the media module either;
 //   - the guardrails (`src/guardrails/*`, the `./guardrails` subpath) are never in either page-load graph: they load
 //     with a dynamic `import()` at the first open or send, and their chunk stays under `guardrails.maxBytes`;
@@ -51,6 +54,7 @@ const kb = (n) => `${(n / 1024).toFixed(1)} KB`;
 const isMedia = (input) => /(^|\/)dist\/media\//.test(input);
 const isGuardrails = (input) => /(^|\/)dist\/guardrails\//.test(input);
 const isHls = (input) => /node_modules\/hls\.js\//.test(input);
+const isAjv = (input) => /node_modules\/ajv(-formats)?\//.test(input);
 const isEvents = (input) => /(^|\/)dist\/(ui\/event-cards|harness\/happening|a2ui\/events)\.js$/.test(input);
 const isSurfaces = (input) => /(^|\/)dist\/(ui\/surfaces|a2ui\/steps|a2ui\/steps-catalog)\.js$/.test(input);
 
@@ -155,6 +159,8 @@ const mainMedia = main.initial.inputs.filter(isMedia);
 if (mainMedia.length) failures.push(`the media module is in the main entry's page-load graph: ${mainMedia.join(', ')}`);
 const hls = [...ui.initial.inputs, ...main.initial.inputs].filter(isHls);
 if (hls.length) failures.push(`hls.js is in a page-load graph: ${hls[0]}`);
+const ajv = [ui, main].flatMap((g) => [...g.initial.inputs, ...g.lazy.flatMap((c) => c.inputs)]).filter(isAjv);
+if (ajv.length) failures.push(`Ajv is in the bundle (it needs 'unsafe-eval'): ${ajv[0]}`);
 const eagerGuardrails = [...ui.initial.inputs, ...main.initial.inputs].filter(isGuardrails);
 if (eagerGuardrails.length) failures.push(`the guardrails are in a page-load graph (imported statically): ${eagerGuardrails.join(', ')}`);
 if (!guardrails) failures.push('the ui entry loads no guardrails chunk: every turn must pass through them');

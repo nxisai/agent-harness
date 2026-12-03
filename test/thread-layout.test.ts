@@ -7,13 +7,14 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import '../src/ui/agent';
+import { adoptedCss } from '../src/ui/adopt-css';
 
 afterEach(() => {
   vi.restoreAllMocks();
   document.body.innerHTML = '';
 });
 
-const css = (el: any): string => [...el.shadowRoot.querySelectorAll('style')].map((s: HTMLStyleElement) => s.textContent).join('\n');
+const css = (el: any): string => adoptedCss(el.shadowRoot);
 
 describe('the thread', () => {
   it('scrolls, and never shrinks what is in it', () => {

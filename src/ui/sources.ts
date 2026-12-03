@@ -31,6 +31,7 @@ import type { CardButton } from '../harness/cta.js';
 import type { AnswerCite, CardRecord, HandoffAnswer } from '../handoff/envelope.js';
 import type { OpenWay } from '../harness/tools/open-target.js';
 import type { AnswerHandlers, CiteView } from './result-pick.js';
+import { adoptCssFor } from './adopt-css.js';
 
 /** Where an answer's claims put their markers, and how its cards are numbered. */
 export interface SourceOrder {
@@ -282,14 +283,7 @@ function highlight(row: HTMLElement): void {
  */
 export function paintSources(bubble: HTMLElement, answer: HandoffAnswer, host: SourcesHost): void {
   const doc = bubble.ownerDocument;
-  const root = bubble.getRootNode();
-  const styles = root instanceof ShadowRoot ? root : doc.head;
-  if (!styles.querySelector('style[data-src]')) {
-    const style = doc.createElement('style');
-    style.dataset.src = '';
-    style.textContent = SOURCES_CSS;
-    styles.append(style);
-  }
+  adoptCssFor(bubble, 'src', SOURCES_CSS);
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] => {
     const e = doc.createElement(tag);
     e.className = cls;

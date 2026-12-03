@@ -42,6 +42,7 @@ import { A2UI_THEME_CSS } from '../a2ui/theme.js';
 // root (a <link> in the host page's head never crosses that boundary) and
 // because a published package cannot assume the consumer runs Tailwind.
 import { TAILWIND_CSS } from './tailwind.generated.js';
+import { adoptCss } from './adopt-css.js';
 import { emitAsk, emitStep, emitConfirm } from '../a2ui/stepper.js';
 import { AgentHarness, isAbort, isTypeListing, loadGuard } from '../harness/harness.js';
 import { isTechnicalRecord, typeTag } from '../harness/type-labels.js';
@@ -758,6 +759,7 @@ export class NxisAgent extends HTMLElement {
     // The visitor's clock and page (Agent Studio's options), before anything reads them.
     this._applyVisitor();
     this.shadowRoot!.innerHTML = this._template();
+    adoptCss(this.shadowRoot!, 'nxis-agent', AGENT_CSS);
     this._applyIdentity();
     this._applyTheme();
     const root = this.shadowRoot!;
@@ -3678,7 +3680,7 @@ export class NxisAgent extends HTMLElement {
       .join('');
 
     const bar = (label: string, value: number, cls: string) =>
-      `<div class="mx-bar-row"><span class="mx-bar-label">${label}</span><div class="mx-bar-track"><i class="${cls}" style="width:${((value / maxTotal) * 100).toFixed(1)}%"></i></div><span class="mx-bar-value">${fmt(value)}</span></div>`;
+      `<div class="mx-bar-row"><span class="mx-bar-label">${label}</span><div class="mx-bar-track"><i class="${cls}" data-width="${((value / maxTotal) * 100).toFixed(1)}%"></i></div><span class="mx-bar-value">${fmt(value)}</span></div>`;
 
     const badge =
       Math.abs(savings) > 1
@@ -3706,6 +3708,8 @@ export class NxisAgent extends HTMLElement {
           <div class="mx-note">RAG estimate: ${numResults} result${numResults === 1 ? '' : 's'} × ${CHUNKS_PER_RESULT} HTML chunks × ${AVG_HTML_CHUNK_TOKENS} tokens, on the same base prompt. Token counts are real, measured by the on-device Gemma tokenizer.</div>
         </div>
       </details>`;
+    // Widths through CSSOM, not a style attribute in the markup, which a strict Content Security Policy blocks.
+    for (const i of el.querySelectorAll<HTMLElement>('.mx-bar-track > i[data-width]')) i.style.width = i.dataset.width!;
     return el;
   }
 
@@ -5590,7 +5594,100 @@ export class NxisAgent extends HTMLElement {
 
   private _template(): string {
     return `
-    <style>
+    <button class="launcher" title="Open ${escapeHtml(this._name)}" aria-label="Open ${escapeHtml(this._name)}">${this._logoMarkup()}</button>
+    <div class="overlay" role="dialog" aria-label="${escapeHtml(this._name)}">
+      <div class="scrim" hidden></div>
+      <aside class="side">
+        <div class="side-head">
+          <span class="brand">${this._logoMarkup()}</span>
+          <span class="side-title">Conversations</span>
+          <button class="newchat" title="New conversation" aria-label="New conversation">${ICON_PLUS}</button>
+        </div>
+        <div class="history"></div>
+      </aside>
+      <main class="main">
+        <div class="main-head">
+          <button class="menu" aria-label="Toggle conversations">${ICON_MENU}</button>
+          <span class="head-mark"><span class="head-ring" hidden></span><span class="brand">${this._logoMarkup()}</span></span>
+          <h2>${escapeHtml(this._name)}</h2>
+          <span class="tag blue provenance"><i class="dot"></i>On-device</span>
+          <button class="modebtn" type="button" hidden></button>
+          <button class="close" aria-label="Close">×</button>
+        </div>
+        <div class="prog"><i></i></div>
+        <div class="handoff-bar" role="status" hidden>
+          ${ICON_HANDED}<span class="hb-label"></span>
+          <button class="hb-back" type="button">Back to assistant</button>
+        </div>
+        <button class="jstatus" type="button" hidden>
+          <span class="js-spin" aria-hidden="true"></span><span class="js-label"></span><span class="js-go">Show</span>
+        </button>
+        <div class="thread"></div>
+        <div class="statusline"></div>
+        <div class="composer">
+          <div class="cbox">
+            <textarea rows="1" placeholder="Message the agent…" aria-label="Message the agent"></textarea>
+            <div class="cbar">
+              <div class="tools">
+                <button class="tools-btn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="Tools on this page">${ICON_TOOLS}<span class="tools-count" hidden></span></button>
+                <div class="tools-pop" role="dialog" aria-label="What the agent can use here" hidden></div>
+              </div>
+              <span class="model"><i class="model-dot" aria-hidden="true"></i><span class="model-name"></span><span class="model-where"></span></span>
+              <button class="go" aria-label="Send">${ICON_ARROW}</button>
+            </div>
+          </div>
+        </div>
+        <footer class="foot">
+          <a class="powered" href="${NXIS_SITE_URL}" target="_blank" rel="noopener noreferrer">
+            ${NXIS_LOGO_SVG}<span>Powered by NxisAI</span>
+          </a>
+        </footer>
+      </main>
+    </div>`;
+  }
+}
+
+let warnedAlias = false;
+
+/**
+ * `<nxis-agent-fullscreen>`, the element's name before it had a `mode`: kept
+ * so pages written for it keep working, and removed in a later minor.
+ *
+ * It is {@link NxisAgent} with one difference. The old tag opened full screen,
+ * so with no `mode` attribute and no stored toggle choice it still does; a
+ * `mode` attribute, or the viewer's choice, wins as it does on `<nxis-agent>`.
+ * The first one on a page logs a deprecation warning.
+ *
+ * @deprecated Use `<nxis-agent>` (`mode="fullscreen"` for the old default) and {@link NxisAgent}.
+ */
+export class NxisAgentFullscreen extends NxisAgent {
+  protected override _defaultMode: 'fullscreen' | 'window' = 'fullscreen';
+  constructor() {
+    super();
+    if (!warnedAlias) {
+      warnedAlias = true;
+      console.warn('<nxis-agent-fullscreen> is deprecated: use <nxis-agent>, with mode="fullscreen" to keep opening full screen.');
+    }
+  }
+}
+
+declare global {
+  interface HTMLElementTagNameMap {
+    'nxis-agent': NxisAgent;
+    /** @deprecated Use `nxis-agent`. */
+    'nxis-agent-fullscreen': NxisAgentFullscreen;
+  }
+}
+
+// Loaded twice (two bundles on one page, or a module and its copy) defines once rather than throwing.
+if (!customElements.get('nxis-agent')) customElements.define('nxis-agent', NxisAgent);
+if (!customElements.get('nxis-agent-fullscreen')) customElements.define('nxis-agent-fullscreen', NxisAgentFullscreen);
+
+/**
+ * The shadow root's stylesheet: adopted as a constructable stylesheet (src/ui/adopt-css.ts), shared by every
+ * element on the page, so it applies under a Content Security Policy without `'unsafe-inline'` for styles.
+ */
+const AGENT_CSS = `
       /* NxisAI Visual Direction — tokens from design.md (drop-in CSS). */
       :host {
         all: initial;
@@ -6309,92 +6406,4 @@ ${REMOTE_ANSWER_CSS}
         .msg { max-width: 86%; }
         .hist-del { opacity: 1; }
       }
-    </style>
-    <button class="launcher" title="Open ${escapeHtml(this._name)}" aria-label="Open ${escapeHtml(this._name)}">${this._logoMarkup()}</button>
-    <div class="overlay" role="dialog" aria-label="${escapeHtml(this._name)}">
-      <div class="scrim" hidden></div>
-      <aside class="side">
-        <div class="side-head">
-          <span class="brand">${this._logoMarkup()}</span>
-          <span class="side-title">Conversations</span>
-          <button class="newchat" title="New conversation" aria-label="New conversation">${ICON_PLUS}</button>
-        </div>
-        <div class="history"></div>
-      </aside>
-      <main class="main">
-        <div class="main-head">
-          <button class="menu" aria-label="Toggle conversations">${ICON_MENU}</button>
-          <span class="head-mark"><span class="head-ring" hidden></span><span class="brand">${this._logoMarkup()}</span></span>
-          <h2>${escapeHtml(this._name)}</h2>
-          <span class="tag blue provenance"><i class="dot"></i>On-device</span>
-          <button class="modebtn" type="button" hidden></button>
-          <button class="close" aria-label="Close">×</button>
-        </div>
-        <div class="prog"><i></i></div>
-        <div class="handoff-bar" role="status" hidden>
-          ${ICON_HANDED}<span class="hb-label"></span>
-          <button class="hb-back" type="button">Back to assistant</button>
-        </div>
-        <button class="jstatus" type="button" hidden>
-          <span class="js-spin" aria-hidden="true"></span><span class="js-label"></span><span class="js-go">Show</span>
-        </button>
-        <div class="thread"></div>
-        <div class="statusline"></div>
-        <div class="composer">
-          <div class="cbox">
-            <textarea rows="1" placeholder="Message the agent…" aria-label="Message the agent"></textarea>
-            <div class="cbar">
-              <div class="tools">
-                <button class="tools-btn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="Tools on this page">${ICON_TOOLS}<span class="tools-count" hidden></span></button>
-                <div class="tools-pop" role="dialog" aria-label="What the agent can use here" hidden></div>
-              </div>
-              <span class="model"><i class="model-dot" aria-hidden="true"></i><span class="model-name"></span><span class="model-where"></span></span>
-              <button class="go" aria-label="Send">${ICON_ARROW}</button>
-            </div>
-          </div>
-        </div>
-        <footer class="foot">
-          <a class="powered" href="${NXIS_SITE_URL}" target="_blank" rel="noopener noreferrer">
-            ${NXIS_LOGO_SVG}<span>Powered by NxisAI</span>
-          </a>
-        </footer>
-      </main>
-    </div>`;
-  }
-}
-
-let warnedAlias = false;
-
-/**
- * `<nxis-agent-fullscreen>`, the element's name before it had a `mode`: kept
- * so pages written for it keep working, and removed in a later minor.
- *
- * It is {@link NxisAgent} with one difference. The old tag opened full screen,
- * so with no `mode` attribute and no stored toggle choice it still does; a
- * `mode` attribute, or the viewer's choice, wins as it does on `<nxis-agent>`.
- * The first one on a page logs a deprecation warning.
- *
- * @deprecated Use `<nxis-agent>` (`mode="fullscreen"` for the old default) and {@link NxisAgent}.
- */
-export class NxisAgentFullscreen extends NxisAgent {
-  protected override _defaultMode: 'fullscreen' | 'window' = 'fullscreen';
-  constructor() {
-    super();
-    if (!warnedAlias) {
-      warnedAlias = true;
-      console.warn('<nxis-agent-fullscreen> is deprecated: use <nxis-agent>, with mode="fullscreen" to keep opening full screen.');
-    }
-  }
-}
-
-declare global {
-  interface HTMLElementTagNameMap {
-    'nxis-agent': NxisAgent;
-    /** @deprecated Use `nxis-agent`. */
-    'nxis-agent-fullscreen': NxisAgentFullscreen;
-  }
-}
-
-// Loaded twice (two bundles on one page, or a module and its copy) defines once rather than throwing.
-if (!customElements.get('nxis-agent')) customElements.define('nxis-agent', NxisAgent);
-if (!customElements.get('nxis-agent-fullscreen')) customElements.define('nxis-agent-fullscreen', NxisAgentFullscreen);
+`;

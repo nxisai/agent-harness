@@ -29,6 +29,7 @@ import type { A2uiMessage } from '../a2ui/emit.js';
 import type { MountedSurface, mountSurface } from '../a2ui/host.js';
 import { COMMIT_KEY, LIMITS, PAGE_EVENTS, fold, readSurfaceMessages, surfaceIdOf, type ConfirmRow, type SurfaceAction, type SurfaceEntry } from '../a2ui/steps.js';
 import { CITE_EVENT, DOWNLOAD_EVENT, OPEN_EVENT, stepsCatalog, type StepsKit } from '../a2ui/steps-catalog.js';
+import { adoptCssFor } from './adopt-css.js';
 
 /** A thread item that can hold surfaces: a target's reply. */
 export interface SurfaceItem {
@@ -164,14 +165,7 @@ export class Surfaces {
 
   /** Draw `item`'s surfaces at the end of `el`, its reply's element. */
   paint(el: HTMLElement, item: SurfaceItem): void {
-    const root = el.getRootNode() as ShadowRoot | Document;
-    const styles = root instanceof ShadowRoot ? root : el.ownerDocument.head;
-    if (!styles.querySelector('style[data-surfaces]')) {
-      const style = el.ownerDocument.createElement('style');
-      style.dataset.surfaces = '';
-      style.textContent = CSS;
-      styles.append(style);
-    }
+    adoptCssFor(el, 'surfaces', CSS);
     for (const entry of item.surface ?? []) {
       const wrap = el.ownerDocument.createElement('div');
       wrap.className = 'surface a2ui a2ui-scope';

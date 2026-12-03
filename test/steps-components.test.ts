@@ -14,6 +14,7 @@ import { STEPS_CATALOG, readSurfaceMessages, type SurfaceAction } from '../src/a
 import { toV09 } from '../src/a2ui/to-v09';
 import { Surfaces, type SurfacesHost } from '../src/ui/surfaces';
 import { ESTIMATE, INTAKE, RECEIPT, SLOTS, confirmSurface } from './fixtures/surfaces';
+import { adoptedCss } from '../src/ui/adopt-css';
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
 
@@ -348,7 +349,8 @@ describe('ChoiceChips', () => {
     const fuel = chips(el, 'fuel');
     expect(fuel.map(text)).toEqual(['Gas', 'Electric']);
     const seg = fuel[0].closest('.seg') as HTMLElement;
-    expect(seg?.getAttribute('style')).toBe('--n:2');
+    // Through CSSOM, not a style attribute in the template, which a strict Content Security Policy blocks.
+    expect(seg?.style.getPropertyValue('--n')).toBe('2');
     expect(fuel[0].closest('.chips')).toBeNull();
     fuel[1].click();
     await sleep(10);
@@ -645,13 +647,13 @@ describe('Surfaces: where they go and how they update', () => {
     await sleep(10);
     expect(text(deep(el, 'nxis-step-holdcountdown .hold'))).toMatch(/^Held for you · (10:00|9:5\d) left$/);
     expect(item.surface[0].create.createSurface.dataModel.booking.hold).toMatch(/^20/);
-    expect(document.head.querySelector('style[data-surfaces]')).not.toBeNull();
+    expect(adoptedCss(document)).toContain('.surface[data-stale]');
   });
 
   it('a step surface spans the panel up to a card\'s width, and its basic fields share one label color, size and weight', async () => {
     const s = new Surfaces(host().h);
     thread().reply([INTAKE], s);
-    const css = document.head.querySelector('style[data-surfaces]')!.textContent!;
+    const css = adoptedCss(document);
     // Capped, so in full screen a card keeps its window shape instead of stretching its button across the screen.
     expect(css).toMatch(/\.surface \{ width: 100%; max-width: 560px; margin-top: 6px; \}/);
     expect(css).not.toMatch(/420px|460px/);

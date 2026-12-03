@@ -21,6 +21,7 @@ import { stepsCatalog } from '../src/a2ui/steps-catalog';
 import { Surfaces, type SurfacesHost } from '../src/ui/surfaces';
 import { SLOTS } from './fixtures/surfaces';
 import { NxisAgent } from '../src/ui/agent';
+import { adoptedCss } from '../src/ui/adopt-css';
 
 afterEach(() => {
   document.body.innerHTML = '';
@@ -106,7 +107,7 @@ describe('buttons that are off look off', () => {
     el.className = 'remote';
     root.append(el);
     if (s.receive([item], item, [SLOTS])) s.paint(el, item);
-    const css = document.head.querySelector('style[data-surfaces]')!.textContent!;
+    const css = adoptedCss(document);
     expect(css).toContain('.surface.a2ui-scope[data-stale] { --a2ui-button-background: var(--surface); --a2ui-button-border: 1px dashed var(--border-strong); --a2ui-color-primary: var(--surface); --a2ui-color-on-primary: var(--ink-3); --a2ui-color-on-secondary: var(--ink-3);');
     expect(css).toContain('--off-bg: var(--surface); --off-ink: var(--ink-3); --off-line: dashed;');
   });

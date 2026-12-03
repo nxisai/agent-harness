@@ -61,7 +61,8 @@ describe('the dock', () => {
     expect(dock.hasAttribute('hidden')).toBe(true);
     expect(dock.previousElementSibling!.className).toBe('thread');
     expect(dock.nextElementSibling!.className).toBe('statusline');
-    expect(root.querySelectorAll('style[data-md]')).toHaveLength(1);
+    expect(root.adoptedStyleSheets).toHaveLength(1);
+    expect([...root.adoptedStyleSheets[0].cssRules].map((r) => r.cssText).join('')).toContain('.md-dock');
     // The element waits, fetching nothing.
     expect(c.el.preload).toBe('none');
     expect(fake.requested).toEqual([]);

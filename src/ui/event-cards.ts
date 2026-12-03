@@ -37,6 +37,7 @@ import {
   type EventRef,
 } from '../harness/happening.js';
 import { emitEventSurface, emitEventsSurface } from '../a2ui/events.js';
+import { adoptCss } from './adopt-css.js';
 
 type Card = AnswerCard & { event: EventCard };
 type Child = Node | string | null | undefined | false;
@@ -239,13 +240,7 @@ export const EVENT_CARDS_CSS = `
 
 /** Add the event styles to the root the answer view draws in, once. */
 export function styleEvents(root: ShadowRoot | Document): void {
-  const doc = root.ownerDocument ?? (root as Document);
-  const into = root.nodeType === 9 ? (root as Document).head : root;
-  if (into.querySelector('style[data-ev]')) return;
-  const style = doc.createElement('style');
-  style.dataset.ev = '';
-  style.textContent = EVENT_CARDS_CSS;
-  into.append(style);
+  adoptCss(root, 'ev', EVENT_CARDS_CSS);
 }
 
 // ── What the element asks of this module ─────────────────────────────────────────────────────────────────────────

@@ -20,7 +20,7 @@
 import type { MediaModel } from '../harness/playable.js';
 import { addTracks, blockHost, loadSources } from './sources.js';
 import { clockOf, glyph, PAUSE_D, PLAY_D, renderDock, type DockEls } from './dock.js';
-import { MEDIA_DOCK_CSS } from './styles.js';
+import { adoptDockCss } from './styles.js';
 
 /** What the chat hears from the player. */
 export interface MediaState {
@@ -83,12 +83,8 @@ export class MediaController {
     this.el.playsInline = true;
     this.el.setAttribute('playsinline', '');
     this.dock = renderDock();
-    if (!host.root.querySelector?.('style[data-md]')) {
-      const style = doc.createElement('style');
-      style.dataset.md = '';
-      style.textContent = MEDIA_DOCK_CSS;
-      (host.root instanceof Document ? doc.head : host.root).append(style);
-    }
+    // Its own key: it shared the markdown's `data-md`, so a reply drawn as markdown first left the dock unstyled.
+    adoptDockCss(host.root instanceof Document ? doc : host.root);
     this.dock.frame.append(this.el);
     // The item's page, from the bar or the "can't play" line, opens only past the guardrails' navigation check.
     this.dock.root.addEventListener('click', (e) => {
