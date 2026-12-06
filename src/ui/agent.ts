@@ -4268,7 +4268,9 @@ export class NxisAgent extends HTMLElement {
     }
     this._saveConversations();
     if (conv.id === this._activeId) this._paintHandoffBar();
-    if (e.type === 'state') void this._surfacesLoad?.then((s) => s.sync(), () => {});
+    // Waiting on the visitor again, the target's turn is over: a card pressed for it is theirs again, even when the
+    // turn's answer never reached it, so a press is never the card's last.
+    if (e.type === 'state') void this._surfacesLoad?.then((s) => s.sync(e.state === 'awaiting-visitor'), () => {});
     const next = this._next;
     if (next?.id === conv.id && !this._handoff?.active(conv.id)) {
       this._next = null;

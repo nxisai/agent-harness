@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.17.6 (2026-12-06)
+
+Two fixes to the step surfaces on top of 0.17.5: a pressed card stays usable when its answer never arrives, and a redrawn day strip is no longer refused.
+
+### Fixed
+
+- **A pressed card is usable again once the agent waits on the visitor.** A card's press freed the card only when an answer reached it. A turn that ended without one (the agent waiting on the visitor again, but no card update or words arrived) left the card inert, so every later press on it was dropped. Now the card is the visitor's again as soon as the agent waits on the visitor. In a normal turn the answer arrives first, so nothing changes there.
+- **A later card update binds its data like the card's creation.** Only a card's first draw bound its `${/path}` data references; a later `updateComponents` kept them as strings. A component whose prop is an array or a number then failed validation, so a redrawn DayStrip (Later days, Earlier days, or a day press that moves the week) was refused, and the strip's label and arrows stayed as they were. Now an update's components bind as a creation's do.
+
 ## 0.17.5 (2026-12-06)
 
 Four fixes on top of 0.17.4: a form fill no longer stalls on a trailing slash, the pass form never proposes an order of nothing, a form card shows only the chosen form's own fields, and a Calendly receipt's Cancel and Reschedule open.

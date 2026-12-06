@@ -108,6 +108,14 @@ export function toV09(messages: A2uiMessage[], opts: { primaryColor?: string | n
       continue;
     }
 
+    // A later update's components bind as a creation's do: `${/path}` left a string fails a component whose prop is
+    // an array or a number (a DayStrip's `days`), so the whole update was refused.
+    if (msg.updateComponents) {
+      const { surfaceId, components } = msg.updateComponents;
+      out.push({ version: 'v0.9', updateComponents: { surfaceId, components: bindStrings(components) } });
+      continue;
+    }
+
     if (msg.updateDataModel) {
       const { surfaceId, path, value } = msg.updateDataModel;
       out.push({ version: 'v0.9', updateDataModel: { surfaceId, path, value } });
