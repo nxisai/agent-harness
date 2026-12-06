@@ -44,8 +44,12 @@ export interface SurfacesHost {
   mount: typeof mountSurface;
   /** Send an action to the target, with the visitor's words. Resolves false when it wasn't sent. */
   act(text: string, action: SurfaceAction): Promise<boolean>;
-  /** Open a link, after the guardrails' navigation check, keeping the conversation for a page of this site. */
-  go(url: string, name: string): void;
+  /**
+   * Open a link, after the guardrails' navigation check, keeping the conversation for a page of this site.
+   *
+   * @returns False when it wasn't opened: the guardrails refused it, or the visitor said no to another site.
+   */
+  go(url: string, name: string): boolean | void;
   /** Origins a surface's links may open besides this page's: `link-origins`, and the relay's. */
   origins(): string[];
   /** Back to the assistant. */
@@ -72,9 +76,17 @@ const CSS = `
 .surface[data-stale] { opacity: .4; filter: grayscale(1); cursor: not-allowed; }
 /* A superseded surface's buttons all read as off, the basic ones (Change details) as its step components' do. */
 .surface.a2ui-scope[data-stale] { --a2ui-button-background: var(--surface); --a2ui-button-border: 1px dashed var(--border-strong); --a2ui-color-primary: var(--surface); --a2ui-color-on-primary: var(--ink-3); --a2ui-color-on-secondary: var(--ink-3); --blue: var(--border-strong); --on-blue: var(--ink-3); --off-bg: var(--surface); --off-ink: var(--ink-3); --off-line: dashed; }
+.surface-note { margin: 6px 2px 0; font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; }
 .remote.has-surface { max-width: 100%; width: 100%; }
 .remote.has-surface > .msg { align-self: flex-start; }
 `;
+
+/**
+ * The booking providers whose own links a step card may open: a Calendly receipt's Cancel and Reschedule. Those links
+ * come from the provider's API through the target, not from the page, and live on the provider's site, never on this
+ * page's origin or a `link-origins` one. Only https, on exactly these origins; the guardrails still check them.
+ */
+export const PROVIDER_ORIGINS: readonly string[] = ['https://calendly.com'];
 
 interface Live {
   wrap: HTMLElement;
@@ -178,7 +190,7 @@ export class Surfaces {
       });
       wrap.addEventListener(OPEN_EVENT, (e) => {
         const { url, name } = (e as CustomEvent<{ url: string; name: string }>).detail;
-        this.open(url, name);
+        this.opened(wrap, url, this.open(url, name));
       });
       wrap.addEventListener(DOWNLOAD_EVENT, (e) => this.download((e as CustomEvent<{ url: string }>).detail.url));
       // A press sends what is on screen: the fields' values go into the card's data before its button reads them.
@@ -272,17 +284,41 @@ export class Surfaces {
 
   /**
    * A link a surface asked to open (Add to calendar, a `nxis.open` button): a phone number dials, and an https
-   * address opens when it is on this page's origin or one of {@link SurfacesHost.origins}. Anything else stays shut.
+   * address opens when it is on this page's origin, one of {@link SurfacesHost.origins} or a booking provider's
+   * ({@link PROVIDER_ORIGINS}). Anything else stays shut.
+   *
+   * @returns Whether it was opened (or dialed).
    */
-  open(url: string, name: string): void {
-    if (/^tel:\+?[\d\s().-]{3,32}$/.test(url)) return Object.assign(document.createElement('a'), { href: url }).click();
+  open(url: string, name: string): boolean {
+    if (/^tel:\+?[\d\s().-]{3,32}$/.test(url)) {
+      Object.assign(document.createElement('a'), { href: url }).click();
+      return true;
+    }
     let to: URL;
     try {
       to = new URL(url, location.href);
     } catch {
-      return;
+      return false;
     }
-    if ((to.protocol === 'https:' || to.origin === location.origin) && [location.origin, ...this.host.origins()].includes(to.origin)) this.host.go(to.href, name);
+    if (to.protocol !== 'https:' && to.origin !== location.origin) return false;
+    if (![location.origin, ...this.host.origins(), ...PROVIDER_ORIGINS].includes(to.origin)) return false;
+    return this.host.go(to.href, name) !== false;
+  }
+
+  /**
+   * After a press that asked to open `url`: when it wasn't opened, the card says so, with the address to copy (as
+   * text, never a link), so a press is never dropped without a word. A later press that opens clears it.
+   */
+  private opened(wrap: HTMLElement | undefined, url: string, ok: boolean): void {
+    let note = wrap?.querySelector(':scope > .surface-note');
+    if (ok || !wrap) return void note?.remove();
+    if (!note) {
+      note = wrap.appendChild(document.createElement('p'));
+      note.className = 'surface-note';
+      note.setAttribute('role', 'status');
+    }
+    const addr = /^https:\/\/[^\s]+$/.test(url) ? url : '';
+    note.textContent = `That link didn't open here.${addr ? ` To open it yourself, copy this address: ${addr}` : ''}`;
   }
 
   /**
@@ -314,7 +350,10 @@ export class Surfaces {
     const name = String(e.name ?? '');
     const context = { ...(e.context ?? {}) };
     if (name === PAGE_EVENTS.back) return this.host.back();
-    if (name === PAGE_EVENTS.open) return this.open(String(context.url ?? ''), String(context.label ?? ''));
+    if (name === PAGE_EVENTS.open) {
+      const url = String(context.url ?? '');
+      return this.opened(this.live.get(entry.id)?.wrap, url, this.open(url, String(context.label ?? '')));
+    }
     const on = this.live.get(entry.id);
     if (!name || this.busy || entry.done || !this.host.live() || !on || on.wrap.hasAttribute('data-stale')) return;
     const rows = context[COMMIT_KEY];

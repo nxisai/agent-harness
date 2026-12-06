@@ -17,6 +17,7 @@
  * @module
  */
 import type { Slot } from '../harness/slots.js';
+import { isQuantityField, ordersSome } from '../harness/tools/order.js';
 import type { JsonSchema } from '../types.js';
 
 /** Where a request stands. */
@@ -54,6 +55,11 @@ export interface ActionField {
    * business the card is already about.
    */
   group: 'known' | 'needed' | 'hidden';
+  /**
+   * One of a pass form's quantities: none is required, but the request can't go until one of them is more
+   * than 0.
+   */
+  order?: boolean;
 }
 
 /** Who the request goes to. */
@@ -139,6 +145,16 @@ function kindOf(name: string, schema: JsonSchema, value: string): Pick<ActionFie
 }
 
 /**
+ * The form's own label for a field, as its schema's description carries it ("Number of Plus passes"), when that reads
+ * as a label rather than a sentence of instructions.
+ */
+function ownLabel(schema: JsonSchema | undefined): string | undefined {
+  const label = typeof schema?.description === 'string' ? schema.description.trim().replace(/\s*[:*]+$/, '') : '';
+  if (!label || label.length > 60 || /[\n.!?]\s*\S|[.!]$/.test(label)) return undefined;
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
+/**
  * The card's fields, from the harness's resolved slots.
  *
  * @param slots - Every slot of the tool.
@@ -162,11 +178,12 @@ export function fieldsFromSlots(
         : 'known';
     return {
       name: slot.name,
-      label: opts.labels?.[slot.name] ?? fieldLabel(slot.name),
+      label: opts.labels?.[slot.name] ?? ownLabel(slot.schema) ?? fieldLabel(slot.name),
       value,
       required: slot.required,
       group,
       ...kindOf(slot.name, slot.schema ?? {}, value),
+      ...(isQuantityField(slot.name, slot.schema) ? { order: true } : {}),
     };
   });
 }
@@ -189,9 +206,21 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Fields that stop the request from going: required and empty, or not an email address. */
 export function missingFields(item: Pick<ActionItem, 'fields'>): ActionField[] {
-  return item.fields.filter(
+  const gaps = item.fields.filter(
     (f) => f.group !== 'hidden' && ((f.required && f.kind !== 'check' && f.value.trim() === '') || (f.kind === 'email' && f.value.trim() !== '' && !EMAIL.test(f.value.trim()))),
   );
+  // A pass form with every quantity at 0 orders nothing: one of them is still needed.
+  const order = item.fields.filter((f) => f.order && f.group !== 'hidden');
+  if (order.length && !order.some((f) => ordersSome(f.value.trim()))) gaps.push(...order.filter((f) => !gaps.includes(f)));
+  return gaps;
+}
+
+/** What the primary button asks for while fields are missing: "Add your email", "Choose at least one". */
+function addLabel(gaps: ActionField[]): string {
+  const rest = gaps.filter((f) => !f.order);
+  const order = rest.length < gaps.length;
+  if (!rest.length) return 'Choose at least one';
+  return `Add ${list(rest.map(askFor))}${order ? ' and choose at least one' : ''}`;
 }
 
 /** Up to two letters for a name: "Hatzel & Sons Plumbing" → "HS". */
@@ -294,7 +323,7 @@ export function actionCard(item: ActionItem, handlers: ActionHandlers | null, on
     refresh = () => {
       const gaps = missingFields(item);
       primary.disabled = gaps.length > 0;
-      primary.textContent = gaps.length ? `Add ${list(gaps.map(askFor))}` : handoff ? item.sendLabel : 'Review';
+      primary.textContent = gaps.length ? addLabel(gaps) : handoff ? item.sendLabel : 'Review';
     };
     refresh();
     primary.addEventListener('click', () => {
@@ -312,8 +341,12 @@ export function actionCard(item: ActionItem, handlers: ActionHandlers | null, on
       card.append(d);
     }
     if (item.note) card.append(h('p', { class: 'ac-note' }, icon(LEAVE, 'ac-note-icon'), item.note));
-    const primary = h('button', { type: 'button', class: 'ac-btn primary' }, item.sendLabel);
+    // Never sent ordering nothing: a pass form with every quantity at 0 goes back to choosing.
+    const empty = missingFields(item).some((f) => f.order);
+    const primary = h('button', { type: 'button', class: 'ac-btn primary' }, empty ? 'Choose at least one' : item.sendLabel);
+    if (empty) primary.disabled = true;
     primary.addEventListener('click', () => {
+      if (missingFields(item).some((f) => f.order)) return;
       primary.disabled = true;
       handlers?.send(actionValues(item));
     });
@@ -396,7 +429,7 @@ function control(f: ActionField, id: string, onChange: () => void, onInput: () =
     onInput();
     onChange();
   };
-  const label = h('span', { class: 'ac-label' }, f.label, !f.required && f.group === 'needed' ? h('em', {}, ' (optional)') : null);
+  const label = h('span', { class: 'ac-label' }, f.label, !f.required && !f.order && f.group === 'needed' ? h('em', {}, ' (optional)') : null);
 
   if (f.kind === 'choice' && f.options) {
     const group = h('div', { class: 'ac-choices', role: 'group', 'aria-labelledby': `${fid}-l` });

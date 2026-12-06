@@ -35,6 +35,7 @@ import { WebMcpTools } from './tools/webmcp.js';
 import {
   formNoun,
   handoffFor,
+  orderSourceFor,
   selectSiteTools,
   siteCallFit,
   withoutShadowedTools,
@@ -48,6 +49,8 @@ import { buildPlan } from './plan.js';
 import { resolveSlots, summarySlots, type Resolution } from './slots.js';
 import { beginJourney, journeySteps, recordStep, type AgentStep } from './steps.js';
 import { extractRecords, hoursNote } from './records.js';
+import { withoutHiddenFields } from './tools/hidden-fields.js';
+import { planOrder, quantityFields, quantityLabel, rememberOffers, unavailableQuantities } from './tools/order.js';
 import { recommend, type ResultPick } from './recommend.js';
 import { HANDOFF_SESSION_RESULT, TALK_TO_A_PERSON_TOOL, isHandoffTool, refreshHandoffTools } from '../handoff/tools.js';
 import { handoffCallFor, listedTargets, takingNow, handoffToolFor, pageFormTakenBy, standInFor, takerOf } from '../handoff/takes.js';
@@ -458,6 +461,10 @@ function handoffPrompt(
   // A search form sends nothing: confirming one (a strict policy asks) only opens its results.
   return { submitLabel: policyFor(tool).readOnly ? 'Open' : 'Open & submit', destination: handoff.label };
 }
+
+/** Whether a tool fills one of the page's forms: a write registered here, not a remote server's or the agent's own. */
+const fillsPageForm = (t: ModelContextToolInfo): boolean =>
+  toolOrigins.get(t.name) !== 'mcp' && !t.annotations?.readOnlyHint && !isHandoffTool(t.name) && t.name !== OPEN_PAGE_TOOL;
 
 /**
  * One agent: a provider, a set of tools, and the loop that runs a turn.
@@ -1100,7 +1107,9 @@ export class AgentHarness {
     // prompt unless this turn's request narrows them.
     const budgeted = selectSiteTools(routed, goal, { limit: this.opts.maxSiteTools });
     const filter = this.opts.tools;
-    return filter ? budgeted.filter((t) => filter(t)) : budgeted;
+    const kept = filter ? budgeted.filter((t) => filter(t)) : budgeted;
+    // A page form's hidden fields and honeypots never reach the model or the card: one filled is spam.
+    return kept.map((t) => (fillsPageForm(t) ? withoutHiddenFields(t, toolSchema(t)) : t));
   }
 
   /**
@@ -1267,9 +1276,48 @@ export class AgentHarness {
     // which, it is checked against that form's fields, and asked and confirmed with only those.
     const fit = siteCallFit(tool, resolution.values, { ...modelArgs, ...entered });
     if (fit?.problem) return this.refuse(tool, fit.problem, messages);
-    if (fit?.chosen) {
+    // Before it says which, it is asked only for that, and what every form has: never another form's own fields.
+    if (fit) {
       schema = fit.schema;
       resolution = resolveAgainst(schema);
+    }
+
+    // A pass form never goes with every quantity at 0: what can't be had is left out, the one kind left is
+    // proposed as 1, and between several the visitor chooses.
+    const source = isHandoffTool(tool.name) || (fit && !fit.chosen) ? null : orderSourceFor(tool, resolution.values);
+    const order = source ? planOrder(schema, { ...modelArgs, ...entered }, unavailableQuantities(schema, source)) : null;
+    if (order) {
+      const names = (list: string[]) => list.map((n) => quantityLabel(n, schema.properties?.[n]));
+      const listed = (xs: string[]) => (xs.length < 2 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+      const verb = (xs: string[]) => (xs.length > 1 ? 'are' : 'is');
+      if (order.soldOut) {
+        return this.refuse(tool, { visitor: 'Sorry, these are sold out.', model: `Everything on ${tool.name} is sold out. Tell the visitor.` }, messages);
+      }
+      if (order.unavailableAsked.length) {
+        const gone = names(order.unavailableAsked);
+        const left = names(quantityFields(order.schema));
+        return this.refuse(
+          tool,
+          {
+            visitor: `Sold out: ${listed(gone)}.${left.length ? ` Still available: ${listed(left)}.` : ''}`,
+            model: `${order.unavailableAsked.join(', ')} ${verb(gone)} sold out. Call ${tool.name} again with ${quantityFields(order.schema).join(' or ')}, or ask the visitor.`,
+          },
+          messages,
+        );
+      }
+      schema = order.schema;
+      // A 0 the model gave for a kind the visitor is choosing between is no choice: the field starts empty.
+      const asked = Object.fromEntries(Object.entries(modelArgs).filter(([k, v]) => !(order.ask.includes(k) && !Number(v))));
+      resolution = resolveSlots(schema, {
+        modelArgs: { ...asked, ...order.propose },
+        entered,
+        profile: this.opts.profile?.(schema),
+        context: this.opts.context?.(tool),
+      });
+      if (order.ask.length) {
+        const more = resolution.all.filter((sl) => order.ask.includes(sl.name) && !resolution.missing.includes(sl));
+        resolution = { ...resolution, missing: [...resolution.missing, ...more] };
+      }
     }
 
     // The tool stage: refused (and said so), run, or confirmed first. Its tier is code's, not the tool's own claim.
@@ -1290,6 +1338,7 @@ export class AgentHarness {
         tool,
         slots: summarySlots(resolution),
         values: resolution.values,
+        schema,
         ...handoffPrompt(tool, resolution.values),
         onSubmit: this.approved(tool, messages, standIn),
         onCancel: () => this.cancel(tool, messages),
@@ -1325,7 +1374,8 @@ export class AgentHarness {
         this.emitStep({ id: 'collect', label: 'Collected your details', status: 'done' });
         // The answer said which form, and so which fields it has: checked and confirmed against those.
         if (fit && !fit.chosen) {
-          void this.act(tool, values, messages);
+          // What the model already gave for the form's own fields (two Plus passes) still stands.
+          void this.act(tool, { ...modelArgs, ...values }, messages);
           return;
         }
         // A read was waiting only on the gap. A write still needs its
@@ -1335,6 +1385,7 @@ export class AgentHarness {
             tool,
             slots: summarySlots(resolveSlots(schema, { modelArgs: values })),
             values,
+            schema,
             ...handoffPrompt(tool, values),
             onSubmit: this.approved(tool, messages, standIn),
             onCancel: () => this.cancel(tool, messages),
@@ -1598,6 +1649,8 @@ export class AgentHarness {
       });
 
       if (readOnly) {
+        // An event's offers say which of its passes are sold out, for its pass form.
+        rememberOffers(extractRecords(res));
         const picked = await this.pickFrom(res);
         this.renderer.results(tool, res, picked ? { pick: picked.pick } : undefined);
         // What came back is the tool's, so it is data; so is the pick, made from it.

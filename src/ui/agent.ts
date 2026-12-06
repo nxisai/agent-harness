@@ -2335,7 +2335,8 @@ export class NxisAgent extends HTMLElement {
 
   /** Everything is known: the card says what will happen, and waits for Send. */
   private _cardConfirm(req: ConfirmRequest): void {
-    const all = resolveSlots(toolSchema(req.tool), { modelArgs: req.values }).all;
+    // The schema the harness resolved the call against: the chosen form's own fields, without what is sold out.
+    const all = resolveSlots(req.schema ?? toolSchema(req.tool), { modelArgs: req.values }).all;
     const item = this._liveCard(req.tool, all, req.values, new Set(), req.destination);
     this._live!.confirm = req;
     item.stage = 'review';
@@ -4003,9 +4004,15 @@ export class NxisAgent extends HTMLElement {
    */
   private _allow = (url: string): boolean => !!this._g?.nav(url);
 
-  /** Open a card's target, when the guardrails let it go there (another origin is confirmed first). */
-  private _go(url: string, name: string): void {
-    if (this._allow(url)) openTarget(url, name, { conversationId: this._activeId ?? undefined });
+  /**
+   * Open a card's target, when the guardrails let it go there (another origin is confirmed first).
+   *
+   * @returns Whether it was opened: false when the guardrails refused it or the visitor said no.
+   */
+  private _go(url: string, name: string): boolean {
+    if (!this._allow(url)) return false;
+    openTarget(url, name, { conversationId: this._activeId ?? undefined });
+    return true;
   }
 
   // ── Misc UI ────────────────────────────────────────────────────────────────

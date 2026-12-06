@@ -9,7 +9,7 @@
  * @module
  */
 
-import type { ModelContextToolInfo, ModelContextToolResponse } from '../types.js';
+import type { JsonSchema, ModelContextToolInfo, ModelContextToolResponse } from '../types.js';
 import type { ClarificationPlan } from './plan.js';
 import type { Resolution, Slot } from './slots.js';
 import type { AgentStep } from './steps.js';
@@ -103,6 +103,11 @@ export interface ConfirmRequest {
   slots: Slot[];
   /** The values that will be sent. */
   values: Record<string, unknown>;
+  /**
+   * The schema the call was resolved against: for a site tool, the chosen form's own fields; for a pass form,
+   * without what is sold out. Absent from a renderer's older callers, which read the tool's own schema.
+   */
+  schema?: JsonSchema;
   /**
    * What the submit button should say, when "Submit" would understate it.
    *

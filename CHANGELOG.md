@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.17.5 (2026-12-06)
+
+Four fixes on top of 0.17.4: a form fill no longer stalls on a trailing slash, the pass form never proposes an order of nothing, a form card shows only the chosen form's own fields, and a Calendly receipt's Cancel and Reschedule open.
+
+### Fixed
+
+- **A trailing slash or `index.html` doesn't make another page.** The agent compared pages by their exact path, so a record naming `/events/a` while the site serves `/events/a/` looked like another page. On the event's own page, the agent kept the confirmed form call and opened the record's URL, the site redirected back to the slashed URL, and the call was never sent. Now a trailing slash (except the root's) is dropped and a trailing `index.html` or `index.htm` is read as its directory. The origin must still match. Placement, pending calls, `open_page`, site navigation and card links all use the same comparison, so they agree.
+- **The pass form never proposes an order of nothing.** A call that named only the event set every tier to the form's starting 0, so the card offered to send an order for nothing, sold-out tiers included. Now:
+  - a sold-out tier (from the event's offers in the page's JSON-LD or a record read on this page, a field disabled on the page, or a form cap of 0) is left out of the call's schema and the card;
+  - with one tier left, the call proposes 1 of it. With several, the visitor is asked which, unless the call already says;
+  - a call for a sold-out tier is turned down, saying what is available;
+  - the card can't be reviewed or sent while every quantity is 0, and asks for at least one. The site tool also refuses such a call;
+  - the confirm card is drawn from the schema the harness resolved the call against (`ConfirmRequest.schema`), not the tool's merged schema.
+- **A form card shows only the chosen form's own fields, under their labels, and never a honeypot.** The pass form card for one event listed every event's tiers from the site tool's merged schema under made-up names ("Qty seat pairing"), and the form's hidden anti-spam `website` field as "Website (optional)". Now:
+  - hidden fields and honeypots are left out of the site tool's schema, the chosen form's schema and the page form tools the agent is offered, and are never carried to the page. That covers a hidden input, `aria-hidden`, `tabindex="-1"`, a field off-screen, visually hidden or hidden with its label, a honeypot's name, and, for a form not on the page, a decoy name like `website` or `url` with no label of its own;
+  - a call that hasn't chosen a form yet is asked only which one, plus what every form shares, never another form's own fields;
+  - the card labels a field with the form's own label when its schema has one ("Number of Plus passes").
+- **A Calendly receipt's Cancel and Reschedule open, and a press that doesn't open says so.** A step card's links opened only on this page's origin, a `link-origins` one or the relay's, so the booked card's Cancel and Reschedule, on calendly.com, were dropped before the guardrails were asked, and nothing on screen said so. Now:
+  - a booking provider's own origin (`https://calendly.com`) may be opened from a step card. It still goes through the guardrails' navigation check, which confirms another site first, then opens in a new tab;
+  - a press that doesn't open (an origin not on the list, a refusal, or a no to another site) puts a line in the card saying the link didn't open, with an https address as text to copy. A later press that opens clears it;
+  - `SurfacesHost.go` says whether the link opened.
+  - **Sizes.** The step surfaces' chunk goes from 12,573 to 12,824 B gzip, and its budget from 12,800 to 13,312 B.
+
 ## 0.17.4 (2026-12-02)
 
 The chat now runs under a strict Content Security Policy: no `'unsafe-inline'` for styles and no `'unsafe-eval'`. On top of 0.17.3.

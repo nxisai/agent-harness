@@ -30,6 +30,8 @@ import { ACTION_ID_HINT, type PageFormRun, type SiteActionReport } from './repor
 import type { JsonSchema, ModelContext, ModelContextTool, ModelContextToolInfo, ModelContextToolResponse } from '../../types.js';
 import type { NxisAction, NxisPropertyValueSpecification, NxisValueType } from '../../webmcp-contract.js';
 import { navigateTo, pageHref } from '../visitor.js';
+import { ordersSome, quantityFields, type OrderSource } from './order.js';
+import { isHiddenField } from './hidden-fields.js';
 
 /** Marks a tool this module registered. */
 export const SITE_ACTION_HINT = 'ai.nxis/siteAction';
@@ -247,6 +249,24 @@ function pageLabel(pageUrl: string | undefined): string {
 const fieldNames = (action: NxisAction): string[] => (action.input ?? []).map((i) => i.valueName);
 
 /**
+ * The fields of an action a person fills: without hidden fields and honeypots, which are never shown, offered to
+ * the model or filled. On the action's own page, the page says which are hidden.
+ *
+ * @param action - The action.
+ * @param href - The current page. Defaults to the browser's.
+ */
+export function inputsOf(action: NxisAction, href?: string): NxisPropertyValueSpecification[] {
+  const onPage = sameActionPage(action, href);
+  return (action.input ?? []).filter((spec) => !isHiddenField(spec.valueName, spec, onPage));
+}
+
+/** The fields of an action no person fills: hidden fields and honeypots. */
+const hiddenOf = (action: NxisAction, href?: string): Set<string> => {
+  const shown = new Set(inputsOf(action, href).map((i) => i.valueName));
+  return new Set(fieldNames(action).filter((n) => !shown.has(n)));
+};
+
+/**
  * Where an action's form submits: its URL template, else the URL the crawler saw it go to. Null for a form that
  * names neither, which is told apart only by its fields.
  */
@@ -462,11 +482,11 @@ function coerce(value: string, valueType: NxisValueType): unknown {
  * Members can differ in their fields (one event's tiers are not another's), so a field is required only where
  * every member requires it; what one chosen form needs is checked against that form, by {@link siteCallFit}.
  */
-function mergedSchema(actions: NxisAction[]): JsonSchema {
+function mergedSchema(actions: NxisAction[], href?: string): JsonSchema {
   const properties: Record<string, JsonSchema> = {};
   const requiredBy = new Map<string, number>();
   for (const action of actions) {
-    for (const spec of action.input ?? []) {
+    for (const spec of inputsOf(action, href)) {
       const prop = propertySchema(spec);
       const existing = properties[spec.valueName];
       if (!existing) {
@@ -645,7 +665,7 @@ function buildTool(
   const name = uniqueName(siteToolName(first.name), taken);
   taken.add(name);
 
-  const schema = mergedSchema(actions);
+  const schema = mergedSchema(actions, opts.href);
   const found = findDiscriminator(actions);
   const discriminator = actions.length > 1 ? (found?.field ?? 'target') : undefined;
   const choices = actions.length > 1 ? (found ? choiceLabels(actions, found) : pageLabels(actions)) : undefined;
@@ -856,8 +876,24 @@ export function siteCallFit(
   const local = built.get(tool.name);
   if (!local || local.actions.length < 2 || !fieldsDiffer(local.actions)) return null;
   const action = pickAction(local, values ?? {});
-  if (!action) return { schema: local.definition.inputSchema ?? { type: 'object', properties: {} }, chosen: false };
+  if (!action) return { schema: sharedSchema(local), chosen: false };
   return fitFor({ ...local, inputSchema: local.definition.inputSchema ?? { type: 'object' } }, action, given);
+}
+
+/**
+ * What a call that hasn't chosen a form yet is asked with: the choice, and the fields every form has. Another
+ * form's own fields (each event's tiers) mean nothing until the call says which.
+ */
+function sharedSchema(local: SiteActionTool): JsonSchema {
+  const whole = local.definition.inputSchema ?? { type: 'object', properties: {} };
+  const props = whole.properties ?? {};
+  const everywhere = (key: string) => key === local.discriminator || local.actions.every((a) => fieldNames(a).includes(key));
+  const keep = Object.keys(props).filter(everywhere);
+  return {
+    ...whole,
+    properties: Object.fromEntries(keep.map((k) => [k, props[k]])),
+    ...(whole.required ? { required: whole.required.filter((k) => keep.includes(k)) } : {}),
+  };
 }
 
 /** How a call fits one of a tool's forms. See {@link siteCallFit}. */
@@ -868,7 +904,9 @@ function fitFor(
 ): SiteCallFit {
   const whole = local.inputSchema;
   const chooser = local.discriminator!;
-  const own = action.input ?? [];
+  // Only this form's own fields a person fills: never another form's, a hidden field or a honeypot.
+  const own = inputsOf(action);
+  const hidden = hiddenOf(action);
   const properties: Record<string, JsonSchema> = {};
   for (const spec of own) properties[spec.valueName] = propertySchema(spec);
   const chooserProp = whole.properties?.[chooser];
@@ -879,7 +917,7 @@ function fitFor(
   const label = local.choices?.[local.actions.indexOf(action)] ?? '';
   const other = (key: string): NxisPropertyValueSpecification | undefined =>
     local.actions.flatMap((a) => a.input ?? []).find((i) => i.valueName === key);
-  const unknown = Object.keys(given ?? {}).filter((k) => k !== chooser && !(k in properties) && asksFor(given[k]));
+  const unknown = Object.keys(given ?? {}).filter((k) => k !== chooser && !(k in properties) && !hidden.has(k) && asksFor(given[k]));
   const past = own.filter((spec) => {
     const n = Number(given?.[spec.valueName]);
     if (given?.[spec.valueName] === undefined || given[spec.valueName] === '' || Number.isNaN(n)) return false;
@@ -930,11 +968,33 @@ export function formOptions(tool: ModelContextToolInfo, values: Record<string, u
   const local = built.get(tool.name);
   const action = local ? pickAction(local, values ?? {}) : null;
   const out: Record<string, string[]> = {};
-  for (const spec of action?.input ?? []) {
+  for (const spec of action ? inputsOf(action) : []) {
     const options = (spec['nxis:valueOption'] ?? []).map((o) => o.value).filter((v) => !isPlaceholder(v));
     if (options.length) out[spec.valueName] = options;
   }
   return out;
+}
+
+/**
+ * Where the form a call means is, so what it sells can be read: a site tool's chosen action, or a page tool's own
+ * form on the open page.
+ *
+ * @param tool - The tool called.
+ * @param values - The call's values: they say which of a site tool's forms.
+ * @param href - The current page. Defaults to the browser's.
+ * @returns Where the form is; null when a site tool's call doesn't yet say which form.
+ */
+export function orderSourceFor(tool: ModelContextToolInfo, values: Record<string, unknown>, href?: string): OrderSource | null {
+  const local = built.get(tool.name);
+  if (local) {
+    const action = pickAction(local, values ?? {});
+    if (!action) return null;
+    const pageUrl = action.target['nxis:pageUrl'];
+    return { actionId: action['@id'], ...(pageUrl ? { pageUrl } : {}), onPage: sameActionPage(action, href) };
+  }
+  if (coverageOf(tool)) return null;
+  const id = tool.annotations?.[ACTION_ID_HINT];
+  return { ...(typeof id === 'string' && id ? { actionId: id } : {}), pageUrl: href ?? pageHref(), onPage: true };
 }
 
 /**
@@ -1193,6 +1253,12 @@ async function runSiteAction(
     const fit = fitFor(tool, action, input ?? {});
     if (fit.problem) return text(fit.problem.visitor, true);
   }
+  // A pass form with every quantity at 0 orders nothing.
+  if (!readsOnly(action)) {
+    const own: JsonSchema = { type: 'object', properties: Object.fromEntries(inputsOf(action, opts.href).map((spec) => [spec.valueName, propertySchema(spec)])) };
+    const quantities = quantityFields(own);
+    if (quantities.length && !quantities.some((q) => ordersSome(input?.[q]))) return text('Choose at least one to order.', true);
+  }
 
   const pageUrl = action.target['nxis:pageUrl'] ?? '';
   // A search form's answer is its results page, wherever the agent is. One the page's own script handles (filtering
@@ -1315,6 +1381,8 @@ function argsFor(tool: RunTool, action: NxisAction, input: Record<string, unknow
     const own = new Set(fieldNames(action));
     for (const key of Object.keys(args)) if (!own.has(key)) delete args[key];
   }
+  // A hidden field or a honeypot is never filled: a request with one filled is thrown away as spam.
+  for (const key of hiddenOf(action)) delete args[key];
   return args;
 }
 

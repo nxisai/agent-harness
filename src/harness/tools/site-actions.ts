@@ -156,17 +156,31 @@ function parseInput(raw: unknown): NxisPropertyValueSpecification | null {
 }
 
 /**
+ * A page's path as {@link samePage} compares it: a trailing slash dropped (except
+ * the root's) and a trailing `index.html` or `index.htm` read as its directory.
+ */
+function pagePath(pathname: string): string {
+  const dir = pathname.replace(/\/index\.html?$/i, '/');
+  const trimmed = dir.length > 1 ? dir.replace(/\/+$/, '') : dir;
+  return trimmed || '/';
+}
+
+/**
  * Whether two URLs name the same page, ignoring the query and fragment.
  *
  * A form is the same form whether it was reached with tracking parameters or
- * without.
+ * without. `/events/a` and `/events/a/` are one page too, as are `/docs/` and
+ * `/docs/index.html`: a record often names a page without the slash its server
+ * redirects to, and treating them as two pages sent the agent to "open" the page
+ * it was on, then failed to find the call it carried there.
+ * The origin must still match exactly.
  */
 export function samePage(a: string | undefined, b: string | undefined): boolean {
   if (!a || !b) return false;
   try {
     const x = new URL(a, b);
     const y = new URL(b, a);
-    return x.origin === y.origin && x.pathname === y.pathname;
+    return x.origin === y.origin && pagePath(x.pathname) === pagePath(y.pathname);
   } catch {
     return false;
   }

@@ -219,7 +219,8 @@ describe("each call is checked against its own event's fields", () => {
     const fit = siteCallFit(t.definition, { event: LOW_LIGHT_PGH, qty_general: 2 })!;
     expect(fit.chosen).toBe(true);
     expect(fit.problem).toBeUndefined();
-    expect(Object.keys(fit.schema.properties!).sort()).toEqual(['event', 'qty_front-rows', 'qty_general', 'website']);
+    // Never the form's hidden anti-spam `website`.
+    expect(Object.keys(fit.schema.properties!).sort()).toEqual(['event', 'qty_front-rows', 'qty_general']);
     expect(fit.schema.properties!['qty_front-rows'].maximum).toBe(4);
   });
 
@@ -246,7 +247,11 @@ describe("each call is checked against its own event's fields", () => {
 
   it('waits for the event before checking anything', () => {
     const t = tool();
-    expect(siteCallFit(t.definition, { qty_general: 2 })).toEqual({ schema: t.definition.inputSchema, chosen: false });
+    const fit = siteCallFit(t.definition, { qty_general: 2 })!;
+    expect(fit.chosen).toBe(false);
+    // Asked only which event: no event's tiers until then.
+    expect(Object.keys(fit.schema.properties!)).toEqual(['event']);
+    expect(fit.schema.required).toEqual(['event']);
   });
 
   it('carries only the event’s own fields to its page, and never the constant', async () => {
@@ -326,8 +331,8 @@ describe('in a turn', () => {
     expect(messages).toContainEqual(expect.objectContaining({ content: '[pass_form_anywhere did not go through]', data: expect.stringMatching(/qty_general/) }));
     // The card for the corrected call shows only that event's fields.
     expect(confirms).toHaveLength(1);
-    expect(confirms[0].slots.map((s) => s.name).sort()).toEqual(['event', 'qty_front-rows', 'qty_general']);
-    expect(confirms[0].values).toEqual({ event: LOW_LIGHT_PGH, qty_general: 2, 'qty_front-rows': 0 });
+    expect(confirms[0].slots.map((s) => s.name).sort()).toEqual(['event', 'qty_general']);
+    expect(confirms[0].values).toEqual({ event: LOW_LIGHT_PGH, qty_general: 2 });
     expect(toolSource.execTool).not.toHaveBeenCalled();
   });
 });
