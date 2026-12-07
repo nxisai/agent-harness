@@ -56,6 +56,7 @@ import {
   toolSchema,
 } from '../harness/tools/schema.js';
 import type { ModelProvider } from '../providers/types.js';
+import { isTransient } from '../providers/transient.js';
 import { connectTools } from '../harness/tools/source.js';
 import {
   chooserIsFixed,
@@ -236,7 +237,21 @@ const THINKING_MARKUP =
   '<span class="think-dots" aria-hidden="true"><i></i><i></i><i></i></span>' +
   '<span class="think-label"></span>' +
   '<span class="think-bytes"></span>' +
-  '</span>';
+  '</span>' +
+  '<span class="think-note"></span>';
+
+/**
+ * What a pending bubble says while nothing has come back, and when.
+ *
+ * A reply can take a while to start, and a bubble whose dots move but whose words never change starts to look
+ * stuck. Each line replaces the one before it in the bubble (a polite live region), measured from when that bubble
+ * appeared. The words are about the wait, never its cause: nothing here may name servers, starting up, or any
+ * other detail of how the answer is made.
+ */
+export const WAIT_NOTES: readonly { readonly afterMs: number; readonly text: string }[] = [
+  { afterMs: 4_000, text: 'Still working on it…' },
+  { afterMs: 12_000, text: 'This is taking a little longer than usual…' },
+];
 
 /** Format a byte count for display, as `"412 MB"` or `"1.6 GB"`. */
 function formatBytes(n: number): string {
@@ -684,6 +699,15 @@ export class NxisAgent extends HTMLElement {
   private _theme: AgentTheme = {};
   /** The pending bubble currently on screen, if any — the target for progress. */
   private _liveBubble: (StreamingBubble & { setProgress: SetProgress }) | null = null;
+  /**
+   * The bubble drawn the moment a message is sent, before the guardrails, the tools or the model have answered.
+   * The turn's first bubble takes it over (see `_renderer().streaming`); anything else drawn first removes it.
+   */
+  private _pendingBubble: StreamingBubble | null = null;
+  /** The send in progress, from the moment the message is in the thread until its turn ends; settles, never rejects. */
+  private _sending: Promise<void> | null = null;
+  /** Set when the send in progress was replaced before its turn started, so it ends without one. */
+  private _sendCancelled = false;
   /** The engine's current phase name, shown in the empty state while loading. */
   private _stage = '';
   /** The one discovery run, kicked off on first open and awaited before a turn. */
@@ -1539,8 +1563,14 @@ export class NxisAgent extends HTMLElement {
     if (!this._active()) return;
     // The turn in flight is answering the question being replaced.
     if (this._turnActive) {
-      this._stopTurn();
-      await this._turnDone;
+      if (this._turnDone) {
+        this._stopTurn();
+        await this._turnDone;
+      } else {
+        // Sent, but its turn hasn't started: it ends before it does.
+        this._sendCancelled = true;
+        await this._sending;
+      }
     }
     this._truncateFrom(index);
     this._renderThread();
@@ -1840,6 +1870,8 @@ export class NxisAgent extends HTMLElement {
   }
 
   private _appendMsg(role: string, text: string): HTMLElement {
+    // A refusal, a notice or an error arrived before the turn's first bubble: it takes the waiting bubble's place.
+    this._dropPending();
     const conv = this._active()!;
     conv.items.push({ kind: 'msg', role, text });
     const el = this._paintMsg(role, text, conv.items.length - 1);
@@ -1873,6 +1905,25 @@ export class NxisAgent extends HTMLElement {
       if (node) node.textContent = label ?? '';
     };
 
+    // The wait notes (WAIT_NOTES), timed from when this bubble began waiting. Not while the on-device model's
+    // weights download: that phase has its own byte count, and a minutes-long download is not "longer than usual".
+    let waits: ReturnType<typeof setTimeout>[] = [];
+    const quiet = () => {
+      for (const t of waits) clearTimeout(t);
+      waits = [];
+    };
+    const wait = () => {
+      quiet();
+      waits = WAIT_NOTES.map(({ afterMs, text }) =>
+        setTimeout(() => {
+          const note = el.querySelector('.think-note');
+          const downloading = !!this.provider?.load && !!this.provider.loading;
+          if (note && el.classList.contains('thinking') && !downloading) note.textContent = text;
+        }, afterMs),
+      );
+    };
+    wait();
+
     /**
      * Show byte counts for the current phase, or nothing.
      *
@@ -1897,6 +1948,7 @@ export class NxisAgent extends HTMLElement {
         if (!el.classList.contains('thinking')) {
           el.classList.add('thinking');
           el.innerHTML = THINKING_MARKUP;
+          wait();
         }
         setLabel(label);
         this._scroll();
@@ -1909,6 +1961,7 @@ export class NxisAgent extends HTMLElement {
         // live region goes with it, since announcing a streaming answer word by
         // word would talk over the reader.
         if (el.classList.contains('thinking')) {
+          quiet();
           el.classList.remove('thinking');
           el.removeAttribute('aria-live');
           el.innerHTML = '';
@@ -1921,6 +1974,8 @@ export class NxisAgent extends HTMLElement {
       // tool call, a failed load), so the bubble goes rather than lingering as
       // a blank one. Anything else is persisted; a pending indicator never is.
       finalize: (t) => {
+        quiet();
+        if (this._pendingBubble === bubble) this._pendingBubble = null;
         el.classList.remove('thinking');
         el.removeAttribute('aria-live');
         if (this._liveBubble === bubble) this._liveBubble = null;
@@ -1950,6 +2005,32 @@ export class NxisAgent extends HTMLElement {
     return bubble;
   }
 
+  /**
+   * Draw the thinking bubble for a message just sent, before anything has answered.
+   *
+   * Loading the guardrails, finding the tools and reaching the model can each take a moment, and until now the
+   * thread showed nothing for all of it. The turn's first bubble is this one (see `_renderer().streaming`).
+   */
+  private _showPending(): void {
+    this._dropPending();
+    const bubble = this._appendStreaming();
+    bubble.thinking();
+    this._pendingBubble = bubble;
+  }
+
+  /** Take the bubble drawn on send, for the turn's first phase; null when there is none. */
+  private _takePending(): StreamingBubble | null {
+    const bubble = this._pendingBubble;
+    this._pendingBubble = null;
+    return bubble;
+  }
+
+  /** Remove the bubble drawn on send, when nothing took it over. */
+  private _dropPending(): void {
+    const bubble = this._takePending();
+    bubble?.finalize('');
+  }
+
   // ── Turn loop ──────────────────────────────────────────────────────────────
   /**
    * Send what is in the composer.
@@ -1964,8 +2045,33 @@ export class NxisAgent extends HTMLElement {
     this._els.input.value = '';
     this._autosize();
     this._appendMsg('user', goal);
+    // Shown at once: the visitor sees the message was taken before anything has answered.
+    this._showPending();
+    // Held from here, not only from the model's turn, so a second send can't start while this one is on its way.
+    this._turnActive = true;
+    this._sendCancelled = false;
+    const done = this._send(goal, call).finally(() => {
+      this._dropPending();
+      // A turn that ran has released it already; a send that ended before one (a refusal, a handoff) does here.
+      if (!this._turnDone) this._turnActive = false;
+    });
+    const sending = (this._sending = done.then(
+      () => {},
+      () => {},
+    ));
+    try {
+      await done;
+    } finally {
+      if (this._sending === sending) this._sending = null;
+    }
+  }
+
+  /** The rest of {@link _onSend}, once the message is in the thread and the thinking bubble is up. */
+  private async _send(goal: string, call?: { name: string; args: Record<string, unknown> }): Promise<void> {
     // Nothing is sent, to the model or to a remote agent, without the guardrails.
     const down = await this._guard();
+    // Replaced (edited, or sent again) while the guardrails loaded: the new send is the one that runs.
+    if (this._sendCancelled) return;
     if (down) return this._reportEngineError(down);
 
     const conv = this._active();
@@ -1978,6 +2084,9 @@ export class NxisAgent extends HTMLElement {
     // Handed off: this message is for the target, not the assistant.
     const handed = this._handoff?.active(this._activeId ?? undefined);
     if (handed && this._activeId) {
+      // The remote agent's own surface shows its progress, and the input stays as open as it was for it.
+      this._dropPending();
+      this._turnActive = false;
       // The input stage, as for a turn: the length cap and the send rate apply to a remote agent too.
       if (await this._g!.input(goal, conv!.messages, this._renderer())) return;
       try {
@@ -1992,6 +2101,8 @@ export class NxisAgent extends HTMLElement {
     // Starting with a specialist (`start-with`, Agent Studio): a new conversation's first message goes to it.
     const first = this.startWith;
     if (first && this._handoff && this._activeId && !this._handoff.session(this._activeId) && conv && !conv.items.some((it) => it.kind === 'msg' && it.role === 'assistant')) {
+      this._dropPending();
+      this._turnActive = false;
       if (await this._g!.input(goal, conv.messages, this._renderer())) return;
       const target = (await this._handoff.targets()).find((t) => t.name === first);
       if (target) {
@@ -2077,7 +2188,8 @@ export class NxisAgent extends HTMLElement {
   private _renderer(): HarnessRenderer {
     return {
       message: (role, text) => this._appendMsg(role, text),
-      streaming: (): HStreamingBubble => this._appendStreaming(),
+      // The turn's first bubble is the one drawn on send, so the dots never blink out and back between them.
+      streaming: (): HStreamingBubble => this._takePending() ?? this._appendStreaming(),
       status: (text, isError) => this._setStatus(text, isError),
       inlinePrompts: !this._classicPrompts,
       ask: (req) => (this._usesCard(req.tool) ? this._cardAsk(req) : this._renderAsk(req)),
@@ -5061,9 +5173,15 @@ export class NxisAgent extends HTMLElement {
    * rather than surfacing the exception.
    */
   private _reportEngineError(err: unknown): void {
+    this._dropPending();
     const raw = String((err as Error)?.message || err || 'Unknown error');
     let human: string;
-    if (/webgpu/i.test(raw)) {
+    if (!this.provider?.local && isTransient(err) && !(err instanceof TypeError)) {
+      // A remote model that answered with a gateway error or timed out, after its quiet second try (see
+      // providers/transient.ts). Nothing about why: the visitor can do one thing, whatever the cause. (A network
+      // failure keeps the connection advice below.)
+      human = "Sorry, I couldn't answer that just now. Use Send again under your message to try once more. Nothing was lost.";
+    } else if (/webgpu/i.test(raw)) {
       human =
         'This browser cannot run the on-device model — it needs WebGPU. ' +
         'Chrome or Edge 113+, or Safari 18+, will work.';
@@ -5957,6 +6075,9 @@ const AGENT_CSS = `
         color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap;
       }
       .think-bytes:empty { display: none; }
+      /* A long wait, said in words (WAIT_NOTES). */
+      .think-note { font-size: 13px; line-height: 1.45; color: var(--ink-2); }
+      .think-note:empty { display: none; }
 
       /* ── The mark, charging ────────────────────────────────────────────
          Same progress, drawn on the object already sitting in the empty

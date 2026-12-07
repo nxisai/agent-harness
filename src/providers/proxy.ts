@@ -204,7 +204,8 @@ export function createProxyProvider(opts: ProxyProviderOptions): ModelProvider {
         }
         const refusal = refusalOf(failed);
         if (refusal) return refused(refusal);
-        throw new Error(`Agent endpoint ${endpoint} returned ${res.status} ${res.statusText}`);
+        // With its status, so a gateway's 502, 503 or 504 can be tried once more (see ./transient.ts).
+        throw Object.assign(new Error(`Agent endpoint ${endpoint} returned ${res.status} ${res.statusText}`), { status: res.status });
       }
 
       const body = (await res.json()) as ProxyResponse;

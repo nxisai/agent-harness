@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.17.7 (2026-12-07)
+
+The chat stays responsive while a service it depends on is slow to answer: the visitor sees the assistant working at once, gets a few words during a long wait, and doesn't have to ask again when a request fails in passing.
+
+### Fixed
+
+- **The thinking bubble appears the moment a message is sent.** It used to wait for the first server event, so a slow first answer looked like nothing had happened.
+- **A long wait gets a few words.** While nothing has streamed, the bubble says "Still working on it…" after 4 seconds and "This is taking a little longer than usual…" after 12. They are announced politely to screen readers and stop at the first streamed text.
+- **A model request that fails in passing is sent once more, quietly.** On a network error, a timeout, or a 502, 503 or 504 before any text has streamed, the request is retried once after 1.5 seconds. Only a second failure shows an error, which now points to Send again: "Sorry, I couldn't answer that just now. Use Send again under your message to try once more. Nothing was lost."
+- **The site's MCP requests are retried when it's safe.** `initialize`, `tools/list` and read-only tool calls, and `nxis_action` calls that carry an `idempotency_key` (resent byte for byte), are retried with backoff (about 1, 2 and 4 seconds, within 30) on a network error, a timeout, a 502, 503 or 504, or a reply carrying `UNAVAILABLE`. Any other tool is retried only on a 502, 503 or 504. The bubble and its words stay up meanwhile.
+- **A message can't be sent twice while the first is still loading.**
+
 ## 0.17.6 (2026-12-06)
 
 Two fixes to the step surfaces on top of 0.17.5: a pressed card stays usable when its answer never arrives, and a redrawn day strip is no longer refused.

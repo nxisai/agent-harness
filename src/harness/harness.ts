@@ -31,6 +31,7 @@ import {
 import type { ModelContextToolInfo, ModelContextToolResponse } from '../types.js';
 import { LocalGemmaProvider } from '../engine.js';
 import type { CacheHint, Completion, CompletionRequest, ModelProvider } from '../providers/types.js';
+import { retryingProvider } from '../providers/transient.js';
 import { WebMcpTools } from './tools/webmcp.js';
 import {
   formNoun,
@@ -515,9 +516,15 @@ export class AgentHarness {
   /** The guardrails, once a turn has loaded them, and the provider through them. */
   private g!: Guardrails;
   private m!: ModelProvider;
+  /**
+   * The provider with one quiet second try for a completion that failed in passing before anything came back
+   * (see ../providers/transient.ts). Inside the guardrails, so the retry is not counted as another step.
+   */
+  private readonly retrying: ModelProvider;
 
   constructor(opts: HarnessOptions) {
     this.provider = opts.provider ?? new LocalGemmaProvider();
+    this.retrying = retryingProvider(this.provider);
     this.toolSource = opts.toolSource ?? new WebMcpTools();
     this.renderer = opts.renderer;
     this.opts = opts;
@@ -532,7 +539,7 @@ export class AgentHarness {
    */
   private async guard(goal: string, messages: ChatMessage[], again?: boolean): Promise<boolean> {
     const g = (this.g = await loadGuard((this.opts.guardrails ??= {})));
-    this.m = g.model(this.provider);
+    this.m = g.model(this.retrying);
     return !again && (await g.input(goal, messages, this.renderer));
   }
 

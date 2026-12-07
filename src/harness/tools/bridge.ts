@@ -14,6 +14,7 @@
  */
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { isRateLimited, retryAfterMs, withRetry } from './retry.js';
+import { noteReadOnly } from './mcp-retry.js';
 import { TRACK_TOOL } from './report.js';
 import { toolOrigins } from '../policy.js';
 import { readSession, sessionStore, writeSession } from './session-cache.js';
@@ -416,6 +417,8 @@ export async function registerRemoteTools(
       continue;
     }
     const override = TOOL_OVERRIDES[tool.name];
+    // A read may be sent again when the server fails in passing (see ./mcp-retry.ts).
+    if (isReadOnly(tool, override)) noteReadOnly(info.endpoint, tool.name);
 
     const registration = {
       name: tool.name,

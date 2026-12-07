@@ -62,6 +62,16 @@ Four rules, and each one is silent when broken, which is why they are written do
 
 **Honour the abort.** `createProxyProvider` passes `signal` to `fetch` for you; your endpoint should likewise abandon its upstream request. Rejecting with an `AbortError` is correct: the harness treats it as a cancellation and resolves the turn as `'stopped'`, not as a failure.
 
+**A completion does nothing, so it may be asked twice.** When a request fails in passing before anything came back (a network error, a timeout, or a 502, 503 or 504), the harness waits a moment and sends the same request once more; the visitor sees the thinking bubble, not an error. A second failure is reported. A completion that streamed any text is never retried. Your endpoint must therefore not act on a completion request: return the call, and let the harness run it. A provider of your own gets the same retry by throwing an error with that `status`, named `TimeoutError`, or with `transient: true`.
+
+**The harness runs the tools, and retries the site's MCP server too.** The calls the model proposes go from the browser to the site's MCP server, not through your endpoint. When one fails in passing (a network error, a `TimeoutError`, a 502, 503 or 504, or a JSON-RPC or tool error carrying gRPC's `UNAVAILABLE`), the MCP client sends it again after about 1, 2 and 4 s, jittered, within 30 s. The thinking bubble and its progress text stay up meanwhile. What is sent again depends on what the request does:
+
+- `initialize`, `tools/list` and a read-only tool's call (`readOnlyHint: true`): on any of those failures.
+- An `nxis_action` call carrying an `idempotency_key`: the same, with the request body sent again byte for byte, so the server sees the same key and runs the commit once.
+- Any other call: only on a 502, 503 or 504. A network error or a timeout may have reached the server, so it is not sent again.
+
+A 4xx, a 500, any other tool error and a stop are never retried. When the 30 s run out, the last failure is reported as it was before. Each retry is logged with `console.debug`, by method or tool name only, never the arguments.
+
 **Answer with JSON while the request asks for it.** The `Accept` header is how streaming arrives later without breaking anything: a future streaming provider will ask for `text/event-stream`, and an endpoint that only speaks JSON keeps working with this one.
 
 **The cache hint is advice.** `{ stableMessages, toolsStable }` says what the harness knows will repeat: the system prompt while the conversation stays with one agent, the tool slice while it does not change. Both go false at a specialist handoff. Whether to act on it is your backend's decision.
