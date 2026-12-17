@@ -27,7 +27,7 @@ The element registers itself, finds the page's tools, and renders a chat surface
 `npm run build:cdn` builds the element as a self-contained browser bundle, for a page that loads it from a URL with no npm install and no bundler:
 
 ```html
-<script type="module" src="https://<cdn>/harness/0.17.7/ui.js"
+<script type="module" src="https://<cdn>/harness/0.18.0/ui.js"
         integrity="sha384-…" crossorigin="anonymous"></script>
 <nxis-agent></nxis-agent>
 ```
@@ -225,6 +225,8 @@ Both flags go false at a specialist handoff, which swaps the system prompt and t
 | `systemPrompt` | `string` | packaged prompt | See [Prompts](#prompts). |
 | `suggestions` | `string[]` | two generic chips | Empty-state chips. `[]` shows none. |
 | `emptyState` | `string` | describes the mechanism | Line above the chips. |
+| `notice` | `{ text, href? } \| null` | `null` | One quiet line of helper text above the composer in a new conversation, such as `{ text: "You're chatting with an AI assistant. Conversations may be saved.", href: '/privacy' }`. With `href`, the line ends with a "Privacy policy" link that opens in a new tab. Shown until the conversation's first message is sent and again in each new conversation, beside the empty state. Drawn as text, never sent to the model. `href` must be an `https` URL or a path on this site (`/privacy`); anything else is dropped with a console warning, and `href: undefined` is the same as none. |
+| `privacyUrl` | `string \| null` | `null` | Same as the `privacy-url` attribute. |
 | `name` | `string` | `"Nxis Agent"` | Header, launcher tooltip, dialog accessible name. |
 | `logo` | `string` | Nxis mark | Inline SVG markup, or an image URL. |
 | `theme` | `AgentTheme` | NxisAI palette | See [Theming](#theming). |
@@ -239,6 +241,8 @@ Both flags go false at a specialist handoff, which swaps the system prompt and t
 | `debug` | `boolean` | `false` | Shows tool receipts and route labels, and draws each guardrail decision in the thread. |
 | `preferences` | `AgentPreferences` | session-scoped | See [Preferences](#preferences). |
 | `handoff` | `HandoffConfig \| null` | `null` | Hand conversations to other agents and people. See [Handoff](#handoff-to-an-agent-or-a-person). |
+| `toolManifest` | `ToolManifest \| null` | kept from the last visit | The tools the page will offer, from the agent's config: `{ version, sources?, tools: [{ name, source, targets? }] }`, fields it doesn't know ignored. With one, every tool it names is offered from the first turn, those still loading included, and a call to one that hasn't registered waits for it (up to `tool-wait`) with a status line in the thread, then runs as usual: a handoff still waits for the visitor's Send. A tool that doesn't load in time is reported to the model as not available right now. Kept per site in `localStorage` and used until one with another version arrives. The element also keeps the site-wide tools that registered (by name and source) and offers them on the next visit for the sources the manifest doesn't declare. The header's count says how many are loading ("8 tools, 2 loading"). Without one, nothing changes. |
+| `toolWait` | `number` | `15000` | Same as the `tool-wait` attribute. |
 | `guardrails` | `GuardrailsConfig` | standard defaults | Read live; always has `lockdown()`. Setting it merges shallowly over what is there; `null` resets to the defaults. See [Guardrails](#guardrails). |
 
 ### Attributes
@@ -247,12 +251,14 @@ Both flags go false at a specialist handoff, which swaps the system prompt and t
 |---|---|---|
 | `preload` | `eager`, `idle`, `none` (`false` also means `none`) | Same as the property. |
 | `debug` | present, or `"false"` | Same as the property. Raw tool payloads appear only with it on, as a collapsed trace under the reply. |
-| `mode` | `window` (default), `fullscreen`, `inline` | Dock in the corner at `--window-w` × `--window-h` (400 × 620); cover the page; or fill the box the host puts it in and stay open — for a copilot rail the host lays out. Below 520px a window covers the page anyway. See [Window or full screen](#window-or-full-screen). For the window drawn inside a box on your own page, as a preview, use `contained` instead. |
+| `mode` | `window` (default), `fullscreen`, `inline` | Dock in the corner at `--window-w` × `--window-h` (400 × 704, shorter on a short screen), above the launcher, which stays in view and closes it; cover the page; or fill the box the host puts it in and stay open — for a copilot rail the host lays out. Below 520px a window covers the page anyway. See [Window or full screen](#window-or-full-screen). For the window drawn inside a box on your own page, as a preview, use `contained` instead. |
 | `contained` | present | Draw the window and its launcher inside the host's box rather than fixed to the viewport, and fetch nothing: a preview of what a visitor sees. Implies `discover="false"`, `site-actions="false"` and `preload="none"`, and overrides `mode`. See [Previewing the chat](#previewing-the-chat). |
 | `allow-input` | present | With `contained`, take messages: the input, send button and suggestion chips work as in the other modes. Off by default. No effect without `contained`. |
 | `no-mode-toggle` | present | Hide the header's window / full-screen toggle. |
 | `discover` | `"false"` | Skip remote MCP discovery. |
 | `site-actions` | `"false"` | Don't fetch the actions on other pages of the site. |
+| `privacy-url` | URL | The site's privacy policy. With one, the footer reads "Powered by NxisAI · Privacy policy" for the whole conversation, in every mode, the link opening in a new tab. An `https` URL or a path on this site; anything else is ignored with a console warning. Never sent to the model. |
+| `tool-wait` | milliseconds | How long a call to a tool from `toolManifest` that hasn't registered yet waits for it. Defaults to 15000. |
 | `contact` | text | How a visitor reaches the team, such as a phone number or an email address. Said in the one plain line shown when the model's reply can't be (it came back as internal markup twice). |
 | `prompt-style` | `"classic"` | Use the separate ask, "Ready to send" and "Submitted" cards, and the per-record result cards, of earlier versions instead of the action card and the recommended pick. |
 | `cache` | `"false"` | Do not store model files in Cache Storage. |
@@ -279,7 +285,7 @@ agent.addEventListener('nxis-agent-toggle', (e) => e.detail.open); // on every c
 
 ### Window or full screen
 
-The agent opens as a window docked in the corner unless the host sets `mode`. While it is open, a button in its header (**Expand to full screen** / **Shrink to a window**) switches between the two. Only the panel's shape changes: the conversation, its scroll position, focus and any open handoff stay as they are. The button is hidden in `inline` mode, below 520px (where a window already covers the page) and with `no-mode-toggle`. With `contained` it fills the host's box instead: see [Previewing the chat](#previewing-the-chat).
+The agent opens as a window docked in the corner unless the host sets `mode`. The window is 400 × 704 (set `--window-w` and `--window-h` on the element to change either), 8px above the launcher, and a short screen shrinks it rather than pushing its top out of view. The launcher stays in view while the window is open, shows a chevron, and closes it; its label reads "Close chat" and `aria-expanded` follows. While it is open, a button in its header (**Expand to full screen** / **Shrink to a window**) switches between the two. Only the panel's shape changes: the conversation, its scroll position, focus and any open handoff stay as they are. The button is hidden in `inline` mode, below 520px (where a window already covers the page) and with `no-mode-toggle`. With `contained` it fills the host's box instead: see [Previewing the chat](#previewing-the-chat).
 
 The viewer's choice is kept in `localStorage` under `nxis-agent:mode`. Which mode the element uses, first match wins:
 
@@ -296,7 +302,7 @@ agent.addEventListener('nxis-mode-change', (e) => e.detail.mode); // 'window' | 
 
 ### Previewing the chat
 
-`contained` draws the chat exactly as a visitor gets it in window mode, but inside a box on your own page: for a settings screen that previews a site's branding, say. It is the same launcher and the same window, with the same markup, CSS, sizes, shadow, header buttons and footer. Only the position differs: the launcher and the window sit 20px from the box's bottom-right corner rather than the viewport's, at `--window-w` × `--window-h`, capped to the box less 16px a side.
+`contained` draws the chat exactly as a visitor gets it in window mode, but inside a box on your own page: for a settings screen that previews a site's branding, say. It is the same launcher and the same window, with the same markup, shadow, header buttons and footer. Only the frame differs: the launcher and the window sit 20px from the box's bottom-right corner rather than the viewport's, the window covering the launcher while open, at `--window-w` × `--window-h` (400 × 620 by default), capped to the box less 16px a side.
 
 - **Opening and closing work as on a page.** The launcher opens the window, ✕ closes it back to the launcher (and focus returns to the launcher), and `auto-open` starts it open, without taking focus from your page or scrolling to it.
 - **Expand fills the box.** The header's **Expand to full screen** button is there, as a visitor sees it, and fills the host's box (conversations in a drawer, as in a window); **Shrink to a window** puts it back. The choice isn't stored. The `mode` attribute, the viewer's stored mode and the 520px narrow-viewport rule don't apply: the box is the screen.

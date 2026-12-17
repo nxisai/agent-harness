@@ -95,8 +95,11 @@ describe('contained', () => {
     expect(style).toContain(':host([contained]) { display: block; position: relative; z-index: 0; height: 100%; overflow: hidden; }');
     expect(style).toContain(':host([contained]) .launcher, .overlay.contained { position: absolute; }');
     // The window's insets, frame and shadow are window mode's own rule; only the cap is the box's.
-    expect(style).toMatch(/\.overlay\.window \{\s*inset: auto; right: 20px; bottom: 20px;[^}]*box-shadow: 0 24px 60px rgba\(15,23,42,\.22\);/);
-    expect(style).toContain('.overlay.contained.window { width: min(var(--window-w, 400px), calc(100% - 32px)); height: min(var(--window-h, 620px), calc(100% - 32px)); }');
+    expect(style).toMatch(/\.overlay\.window \{\s*inset: auto; right: 20px;[^}]*box-shadow: 0 24px 60px rgba\(15,23,42,\.22\);/);
+    // A preview keeps its frame: 20px from the box's corner, covering the launcher, at 400 × 620, capped to the box.
+    expect(style).toContain('.overlay.contained.window { bottom: 20px; border-radius: var(--radius); min-height: 0; width: min(var(--window-w, 400px), calc(100% - 32px)); height: min(var(--window-h, 620px), calc(100% - 32px)); }');
+    // The launcher rises over an open window only outside a preview.
+    expect(style).toContain('.launcher:has(~ .overlay.window.show:not(.contained)) { z-index: 10000; }');
     // A narrow viewport's full-bleed rule is about the viewport, so it skips the box.
     expect(style).toContain('.overlay.window:not(.contained) { inset: 0; width: auto;');
     // The launcher's own insets are the page's.
@@ -151,6 +154,65 @@ describe('contained', () => {
     expect(el.mode).toBe('window');
     expect($(el, '.main-head .modebtn').hidden).toBe(false);
     expect($(el, '.launcher')).toBeTruthy();
+  });
+});
+
+describe('window mode: the window above a launcher that stays in view', () => {
+  it('opens 400 × 704 above the 56px launcher, shrinking on a short screen, with the site\'s own sizes first', () => {
+    const style = css(mount({}));
+    expect(style).toMatch(
+      /\.overlay\.window \{\s*inset: auto; right: 20px; bottom: calc\(20px \+ 56px \+ 8px\);\s*width: min\(var\(--window-w, 400px\), calc\(100dvw - 20px\)\);\s*height: min\(var\(--window-h, 704px\), calc\(100vh - 104px\)\);\s*min-height: 80px;\s*border: 1px solid var\(--border-strong\);\s*border-radius: 24px;/,
+    );
+    // The launcher is 56px, 20px from the corner: the window's 84px leaves 8px between them.
+    expect(style).toMatch(/\.launcher \{\s*position: fixed; right: 20px; bottom: 20px; z-index: 9998;\s*width: 56px; height: 56px;/);
+    // Over the window's layer (9999) only beside a window wider than a phone, never over a full-screen panel.
+    expect(style).toMatch(/@media \(min-width: 521px\) \{\s*\.launcher:has\(~ \.overlay\.window\.show:not\(\.contained\)\) \{ z-index: 10000; \}/);
+    // At phone widths the window is still the whole screen.
+    expect(style).toContain('.overlay.window:not(.contained) { inset: 0; width: auto; height: auto; border: 0; border-radius: 0; box-shadow: none; }');
+    // The chevron replaces the mark while open.
+    expect(style).toContain('.launcher[aria-expanded="true"] .l-mark { display: none; }');
+    expect(style).toContain('.launcher[aria-expanded="true"] .l-close { display: block; }');
+  });
+
+  it('names what a press does, shows a close chevron while open, and closes the window it opened', () => {
+    const el = mount({});
+    el.name = 'Harbor';
+    const launcher = $(el, '.launcher');
+    expect(launcher.getAttribute('aria-expanded')).toBe('false');
+    expect(launcher.getAttribute('aria-label')).toBe('Open Harbor');
+    expect(launcher.querySelector('.l-mark svg, .l-mark img')).toBeTruthy();
+    expect(launcher.querySelector('svg.l-close')?.getAttribute('aria-hidden')).toBe('true');
+
+    launcher.click();
+    expect(shown(el)).toBe(true);
+    expect(el.mode).toBe('window');
+    expect(launcher.getAttribute('aria-expanded')).toBe('true');
+    expect(launcher.getAttribute('aria-label')).toBe('Close chat');
+    expect(launcher.getAttribute('title')).toBe('Close chat');
+    // Focus goes into the window, which follows the launcher in the tab order.
+    expect(el.shadowRoot.activeElement).toBe($(el, '.composer textarea'));
+    expect(launcher.compareDocumentPosition($(el, '.overlay')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // A new name while open keeps the close label.
+    el.name = 'Harbor Desk';
+    expect(launcher.getAttribute('aria-label')).toBe('Close chat');
+
+    launcher.click();
+    expect(shown(el)).toBe(false);
+    expect(launcher.getAttribute('aria-expanded')).toBe('false');
+    expect(launcher.getAttribute('aria-label')).toBe('Open Harbor Desk');
+    expect(el.shadowRoot.activeElement).toBe(launcher);
+  });
+
+  it('goes back to opening when the window closes another way', () => {
+    const el = mount({});
+    const launcher = $(el, '.launcher');
+    el.open();
+    expect(launcher.getAttribute('aria-expanded')).toBe('true');
+    $(el, '.main-head .close').click();
+    expect(launcher.getAttribute('aria-expanded')).toBe('false');
+    expect(launcher.getAttribute('aria-label')).toBe('Open Nxis Agent');
+    launcher.click();
+    expect(shown(el)).toBe(true);
   });
 });
 

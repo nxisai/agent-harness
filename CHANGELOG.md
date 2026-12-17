@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.18.0 (2026-12-17)
+
+Three additions on top of 0.17.7: the agent knows the tools still loading and waits for them, the window sits above a launcher that closes it, and a new conversation can say it is an AI with a link to the site's privacy policy. A page that sets none of the new properties gets the new window size and the launcher that closes it, and nothing else changes.
+
+### Added
+
+- **A tool manifest, so a turn waits for tools that load late.** `toolManifest` names the tools the page will offer (`{ version, sources?, tools: [{ name, source, targets? }] }`). Every tool it names is offered from the first turn, those still loading included, so the model never answers as if a tool on its way didn't exist. Now:
+  - a call to a tool that hasn't registered yet waits for it, up to `tool-wait` (15 seconds by default), with a status line in the thread such as "Getting the support desk ready…", then runs as usual. A handoff still waits for the visitor's Send;
+  - a tool that doesn't load in time is reported to the model as not available right now;
+  - the manifest is kept per site in `localStorage` and used until one with another version arrives. The element also keeps the site-wide tools that registered and offers them on the next visit for the sources the manifest doesn't declare;
+  - once the tools settle, a manifest that differs from what loaded, for its own sources, is replaced;
+  - the header's count says how many tools are loading ("8 tools, 2 loading").
+
+  Without a manifest nothing changes.
+- **A new conversation's notice.** `notice` (`{ text, href? }`) draws one quiet line above the composer, in the composer's secondary size and color, such as "You're chatting with an AI assistant. Conversations may be saved." With `href` it ends with a "Privacy policy" link that opens in a new tab. It hides once the conversation starts and shows again in each new one. It is drawn as text and never sent to the model.
+- **A privacy link in the footer.** `privacy-url` (or `privacyUrl`) adds " · Privacy policy" beside "Powered by NxisAI", in every mode, for the whole conversation, at 4.5:1 contrast or better with a 44px tap target. It wraps on a narrow panel.
+
+  `notice.href` and `privacy-url` take an `https` URL or a path on this site only; anything else is dropped with a console warning. `notice`, `privacyUrl` and `toolManifest` are accessors on the element class, so a loader can test for them with `in` before setting them.
+
+### Changed
+
+- **The window opens at 400 × 704, above a launcher that stays in view.** It sits 8px above the 56px launcher with a 24px radius, and its height is capped to the screen less 104px, so a short screen shrinks it rather than pushing its top out of view. `--window-w` and `--window-h` still override the defaults. While the window is open, the launcher shows a chevron, reads "Close chat" with `aria-expanded="true"`, and closes the window. Below 520px the window still covers the screen, and full screen is unchanged. A `contained` preview keeps its frame (20px from the corner, 400 × 620, covering the launcher).
+- **Sizes.** The ui page-load graph grows by 1,837 B for the tool manifest and 726 B for the notice and the privacy link, both within the existing margin.
+
 ## 0.17.7 (2026-12-07)
 
 The chat stays responsive while a service it depends on is slow to answer: the visitor sees the assistant working at once, gets a few words during a long wait, and doesn't have to ask again when a request fails in passing.

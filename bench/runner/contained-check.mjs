@@ -9,6 +9,10 @@
 //   - the page: <nxis-agent> in window mode, in a 640 × 760 viewport;
 //   - the preview: <nxis-agent contained> in a 640 × 760 box on a larger page.
 //
+// A preview keeps the window's earlier frame (20px from the corner, covering the launcher, 400 × 620, the smaller
+// corner radius), where the page's window opens above its launcher at 400 × 704. So the page is given that frame
+// (FRAME, below), and what is compared is everything else: the launcher, the header, the thread and the composer.
+//
 // It measures the preview's launcher and window against the box (20px from its bottom right, 400 × 620), checks
 // the launcher opens it and ✕ closes it, that the preview requests nothing but the element's own files, and
 // compares a screenshot of the box with one of the page, pixel for pixel (to within 2/255 a channel, for the shadow's
@@ -48,9 +52,14 @@ const setup = (attrs) => `
   el.suggestions = ['What can you do on this page?', 'What information is available here?'];
   el.modelProvider = { name: 'preview', label: 'proxy', local: false, ready: true, loading: false, complete: async () => ({ text: 'Hi.' }) };
 `;
+/** The preview's frame, put on the page's window so the two compare. */
+const FRAME =
+  '.overlay.window { bottom: 20px; border-radius: var(--radius); min-height: 0; height: min(var(--window-h, 620px), calc(100vh - 32px)); } .launcher { z-index: 9998 !important; }';
 const pages = {
   '/page': `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:#fff}</style></head><body>
-<script type="module">${setup([])} document.body.append(el); window.__el = el;</script></body></html>`,
+<script type="module">${setup([])} document.body.append(el); window.__el = el;
+  const frame = new CSSStyleSheet(); frame.replaceSync(${JSON.stringify(FRAME)});
+  el.shadowRoot.adoptedStyleSheets = [...el.shadowRoot.adoptedStyleSheets, frame];</script></body></html>`,
   '/preview': `<!doctype html><html><head><meta charset="utf-8"><style>
 html,body{margin:0;background:#E9EDF3}
 #box{position:absolute;left:280px;top:70px;width:${W}px;height:${H}px;background:#fff}

@@ -100,6 +100,20 @@ import { savePendingVisit, setConversationSource, takePendingVisit } from '../ha
 import { pageForEntity, type SitePage } from '../harness/tools/site-pages.js';
 import { samePage } from '../harness/tools/site-actions.js';
 import { OPEN_PAGE_TOOL } from '../harness/tools/open-page.js';
+import { PAGE_LINKS_TOOL } from '../harness/tools/site-nav.js';
+import { toolOrigins } from '../harness/policy.js';
+import {
+  loadManifest,
+  manifestSources,
+  mergeManifests,
+  pendingToolInfo,
+  readManifest,
+  storeManifest,
+  waitForTool,
+  TOOL_WAIT_MS,
+  type ManifestTool,
+  type ToolManifest,
+} from '../harness/tools/manifest.js';
 import { currentJourney, onJourneyChange, recordStep, restoreJourney, type AgentStep } from '../harness/steps.js';
 import { viewJourney } from './journey.js';
 import { AgentCoordinator } from '../harness/router/coordinator.js';
@@ -292,6 +306,9 @@ const ICON_SHRINK = svg('<path d="M15 9h-4V5M5 11h4v4M11 9l5-5M9 11l-5 5"/>');
 /** document-text, 24/outline: a handoff bar's mark. */
 const ICON_HANDED =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z"/></svg>';
+/** chevron-down, 24/outline: the launcher while the window is open, which closes it. */
+const ICON_CHEVRON_DOWN =
+  '<svg class="l-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5"/></svg>';
 const ICON_GLOBE = svg('<circle cx="10" cy="10" r="6.5"/><path d="M3.5 10h13M10 3.5c2 2 2 11 0 13M10 3.5c-2 2-2 11 0 13"/>');
 
 /**
@@ -562,6 +579,9 @@ interface Conversation {
 }
 
 interface AgentEls {
+  /** The one line of helper text above the composer in a new conversation (`notice`). */
+  notice: HTMLElement;
+  foot: HTMLElement;
   launcher: HTMLElement;
   overlay: HTMLElement;
   close: HTMLElement;
@@ -627,7 +647,29 @@ function forSentence(noun: string, what: string): string {
 /** Progress is pushed at the bubble from outside the turn loop — see `_liveBubble`. */
 type SetProgress = (pct: number, detail?: ProgressDetail) => void;
 
+/**
+ * The one line a new conversation shows above the composer: plain text, and an optional link to the site's privacy
+ * policy drawn at its end as "Privacy policy".
+ */
+export interface AgentNotice {
+  text: string;
+  href?: string;
+}
+
+/**
+ * A privacy link the chat may draw: an `https` URL or an origin-relative path (`/privacy`), else undefined. An empty
+ * value is no link; anything else is dropped with a console warning, so a typo shows up without breaking the chat.
+ */
+export function privacyHref(v: unknown, what: string): string | undefined {
+  if (v == null || v === '') return undefined;
+  const raw = String(v).trim();
+  if (/^\/(?![/\\])/.test(raw) || /^https:\/\/[^/\\]/i.test(raw)) return raw;
+  console.warn(`<nxis-agent> ${what}: ignored "${raw}", which is neither an https URL nor a path on this site.`);
+  return undefined;
+}
+
 export class NxisAgent extends HTMLElement {
+  static observedAttributes = ['privacy-url'];
   private _turnActive: boolean;
   /** True while the turn in flight can still be called off. */
   private _stoppable = false;
@@ -694,6 +736,8 @@ export class NxisAgent extends HTMLElement {
   private _systemPrompt: string = DEFAULT_SYSTEM_PROMPT;
   private _suggestions: string[] = DEFAULT_SUGGESTIONS;
   private _emptyState: string = DEFAULT_EMPTY_STATE;
+  private _notice: AgentNotice | null = null;
+  private _privacyHref: string | undefined;
   private _name: string = DEFAULT_AGENT_NAME;
   private _logo: string = DEFAULT_LOGO;
   private _theme: AgentTheme = {};
@@ -717,6 +761,12 @@ export class NxisAgent extends HTMLElement {
   /** The site's MCP server's remote tools, and where it builds calendar files, once connected. */
   private _remoteTools = new Set<string>();
   private _calendar?: string;
+  /** The config's tool manifest (`toolManifest`), or the one kept from an earlier visit; undefined until read. */
+  private _toolManifest: ToolManifest | null | undefined;
+  /** The tools registered on an earlier visit, kept per site; undefined until read. */
+  private _learnedTools: ToolManifest | null | undefined;
+  /** Comparing what loaded with the manifest, once the tools settle: started once. */
+  private _settling: Promise<void> | null = null;
   private _loadPct = 0;
   private _loadDetail: ProgressDetail | undefined;
   /**
@@ -788,6 +838,8 @@ export class NxisAgent extends HTMLElement {
     this._applyTheme();
     const root = this.shadowRoot!;
     this._els = {
+      notice: root.querySelector('.notice')!,
+      foot: root.querySelector('.foot')!,
       launcher: root.querySelector('.launcher')!,
       overlay: root.querySelector('.overlay')!,
       close: root.querySelector('.close')!,
@@ -810,6 +862,7 @@ export class NxisAgent extends HTMLElement {
       toolsCount: root.querySelector('.tools-count')!,
       model: root.querySelector('.composer .model')!,
     };
+    this._paintFoot();
 
     // Below 520px a window covers the page, so the toggle would switch between two identical things.
     this._narrow = window.matchMedia?.('(max-width: 520px)') ?? null;
@@ -898,7 +951,8 @@ export class NxisAgent extends HTMLElement {
       void this._arriveFromHandoff(visited);
     }
 
-    this._els.launcher.addEventListener('click', () => this._open());
+    // The launcher stays in view above an open window, so it closes what it opened.
+    this._els.launcher.addEventListener('click', () => (this.isOpen ? this.close() : this._open()));
     this._els.handoffBack.addEventListener('click', () => void this._endHandoff());
     // A handoff left open on the last page carries on here.
     this._paintHandoffBar();
@@ -1063,6 +1117,7 @@ export class NxisAgent extends HTMLElement {
     // Where the visitor was in the thread, kept while it's closed: at the end, unless they had scrolled up.
     if (!open) this._at = t.scrollHeight - t.scrollTop - t.clientHeight > 40 ? t.scrollTop : -1;
     this._els.overlay.classList.toggle('show', open);
+    this._paintLauncher();
     if (!this.contained) keepOpen(open);
     if (open && this._at < 0) this._scroll();
     else if (open) t.scrollTop = this._at;
@@ -1219,6 +1274,7 @@ export class NxisAgent extends HTMLElement {
     this._surfaces = [];
     t.innerHTML = '';
     this._emptyLoading = null;
+    this._paintNotice();
     const conv = this._active();
     if (!conv || !conv.items.length) {
       // The mark doubles as the loading indicator, with a ring filling around
@@ -1280,6 +1336,42 @@ export class NxisAgent extends HTMLElement {
   private _clearEmpty(): void {
     const e = this._els.thread.querySelector('.empty');
     if (e) e.remove();
+    // Anything drawn in the thread means the conversation has started: the notice is for a new one only.
+    this._els.notice.hidden = true;
+  }
+
+  /** The notice, in a new conversation only: its text, then "Privacy policy" when it has a link. Never in a message. */
+  private _paintNotice(): void {
+    const el = this._els?.notice;
+    if (!el) return;
+    const n = this._notice;
+    el.replaceChildren();
+    if (n?.text) el.append(n.text);
+    if (n?.href) el.append(n.text ? ' ' : '', this._privacyLink(n.href));
+    el.hidden = !el.firstChild || !!this._active()?.items.length;
+  }
+
+  private _privacyLink(href: string): HTMLAnchorElement {
+    const a = document.createElement('a');
+    a.className = 'privacy';
+    a.href = href;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.textContent = 'Privacy policy';
+    return a;
+  }
+
+  /** "Powered by NxisAI", then " · Privacy policy" when the element has a privacy URL. */
+  private _paintFoot(): void {
+    const foot = this._els?.foot;
+    if (!foot) return;
+    foot.querySelectorAll('.sep, .privacy').forEach((n) => n.remove());
+    if (!this._privacyHref) return;
+    const sep = document.createElement('span');
+    sep.className = 'sep';
+    sep.setAttribute('aria-hidden', 'true');
+    sep.textContent = '·';
+    foot.append(sep, this._privacyLink(this._privacyHref));
   }
 
   /**
@@ -3883,8 +3975,44 @@ export class NxisAgent extends HTMLElement {
   }
 
   /**
+   * One quiet line above the composer in a new conversation, such as telling the visitor they are chatting with an
+   * AI: `{ text, href? }`. With `href`, the line ends with a "Privacy policy" link that opens in a new tab. It shows
+   * until the conversation's first message is sent, and again in each new conversation, beside the empty state. It
+   * is drawn as text, never sent to the model. `href` is an `https` URL or a path on this site; anything else is
+   * dropped with a console warning. Set `null` for none.
+   */
+  get notice(): AgentNotice | null {
+    return this._notice && { ...this._notice };
+  }
+  set notice(next: AgentNotice | null) {
+    const text = next?.text == null ? '' : String(next.text).trim();
+    const href = privacyHref(next?.href, 'notice.href');
+    this._notice = text || href ? { text, ...(href ? { href } : {}) } : null;
+    this._paintNotice();
+  }
+
+  /**
+   * The site's privacy policy (`privacy-url`): with one, the footer reads "Powered by NxisAI · Privacy policy" for
+   * the whole conversation, the link opening in a new tab. An `https` URL or a path on this site; anything else is
+   * ignored with a console warning. Never sent to the model.
+   */
+  get privacyUrl(): string | null {
+    return this.getAttribute('privacy-url');
+  }
+  set privacyUrl(url: string | null) {
+    if (url == null || url === '') this.removeAttribute('privacy-url');
+    else this.setAttribute('privacy-url', String(url));
+  }
+
+  attributeChangedCallback(name: string, _old: string | null, value: string | null): void {
+    if (name !== 'privacy-url') return;
+    this._privacyHref = privacyHref(value, 'privacy-url');
+    this._paintFoot();
+  }
+
+  /**
    * The agent's name, used in the header, the launcher's tooltip and the accessible
-   * name of both the launcher and the dialog.
+   * name of both the launcher (while closed) and the dialog.
    *
    * "Nxis Agent" is a placeholder standing in for a name the host has not
    * chosen yet. On a customer's own site the agent is theirs, and it should
@@ -4203,6 +4331,8 @@ export class NxisAgent extends HTMLElement {
       // Read per turn: the host can set `handoff` after the agent is built.
       handoff: () => this._handoff,
       contact: this._contact,
+      pending: (registered) => this._pendingTools(registered),
+      toolWait: () => this.toolWait,
     });
   }
 
@@ -4228,6 +4358,8 @@ export class NxisAgent extends HTMLElement {
         handoff: () => this._handoff,
         guardrails: this,
         contact: this._contact,
+        pending: (registered) => this._pendingTools(registered),
+        toolWait: () => this.toolWait,
       });
     }
 
@@ -4248,6 +4380,107 @@ export class NxisAgent extends HTMLElement {
       descriptions,
       onRoute: (routed) => this._paintRoute(routed.agent, routed.via),
     });
+  }
+
+  // ── Tool manifest ──────────────────────────────────────────────────────────
+
+  /**
+   * The tools the page will offer, from the agent's config: `{ version, sources?, tools: [{ name, source,
+   * targets? }] }`. Kept per site in `localStorage`, and used until one with another version arrives.
+   *
+   * With a manifest, every tool it names (and every site tool this site registered on an earlier visit, for the
+   * sources it doesn't cover) is offered from the first turn, those still loading included. A call to one that
+   * hasn't registered waits for it, for up to {@link toolWait} milliseconds. Without one, nothing changes.
+   */
+  get toolManifest(): ToolManifest | null {
+    return (this._toolManifest ??= loadManifest(this._manifestKey()));
+  }
+  set toolManifest(raw: ToolManifest | null) {
+    const next = readManifest(raw);
+    const kept = next && loadManifest(this._manifestKey());
+    // The same version as the one kept: the kept one, corrected by what loaded since.
+    this._toolManifest = kept && kept.version === next!.version ? kept : next;
+    if (next && this._toolManifest === next) storeManifest(this._manifestKey(), next);
+    if (this._connect) void this._connect.then(() => this._settleTools());
+    if (this._els) void this._refreshToolCount();
+  }
+
+  /** How long a call to a tool still loading waits for it, in milliseconds (`tool-wait`). Defaults to 15 seconds. */
+  get toolWait(): number {
+    const ms = Number(this.getAttribute('tool-wait'));
+    return ms > 0 ? ms : TOOL_WAIT_MS;
+  }
+  set toolWait(ms: number) {
+    this.setAttribute('tool-wait', String(ms));
+  }
+
+  private _manifestKey(learned = ''): string {
+    return `nxis-tools${learned}:${typeof location === 'undefined' ? '' : location.origin}`;
+  }
+
+  /** Every tool expected on this page: the manifest's, and the learned ones of the sources it doesn't cover. */
+  private _manifestTools(): ManifestTool[] {
+    const config = this.toolManifest;
+    if (!config) return [];
+    return mergeManifests(config, (this._learnedTools ??= loadManifest(this._manifestKey('-learned'))));
+  }
+
+  /** The manifest's tools not registered yet, as the model is offered them. */
+  private _pendingTools(registered: ModelContextToolInfo[]): ModelContextToolInfo[] {
+    return this._manifestTools()
+      .filter((t) => !registered.some((r) => r.name === t.name))
+      .map(pendingToolInfo);
+  }
+
+  /** Where a registered tool comes from, as a manifest names it; `page` for a tool of this page alone. */
+  private _sourceOf(name: string): string {
+    return isHandoffTool(name) ? 'handoff' : toolOrigins.has(name) || name === OPEN_PAGE_TOOL || name === PAGE_LINKS_TOOL ? 'site' : 'page';
+  }
+
+  /** A registered tool as a manifest lists it. */
+  private _manifestEntry(t: ModelContextToolInfo): ManifestTool {
+    const source = this._sourceOf(t.name);
+    const targets = (toolSchema(t).properties?.target as { enum?: string[] } | undefined)?.enum;
+    return { name: t.name, source, ...(source === 'handoff' && targets ? { targets } : {}) };
+  }
+
+  /**
+   * Once the tools settle (each the manifest names has registered, or had its wait): keep what registered for the
+   * next visit, and when it differs from the config's manifest for the sources that manifest covers, replace the
+   * kept manifest and say so once.
+   */
+  private _settleTools(): Promise<void> {
+    if (this._settling || !this.toolManifest) return this._settling ?? Promise.resolve();
+    return (this._settling = (async () => {
+      const mc = this.toolSource.modelContext();
+      if (!mc) return;
+      const list = async () => (await mc.getTools().catch(() => [])) ?? [];
+      const now = await list();
+      await Promise.all(this._manifestTools().filter((t) => !now.some((r) => r.name === t.name)).map((t) => waitForTool(mc, t.name, this.toolWait)));
+      const registered = await list();
+      // A handoff tool the page still expects (the relay is slow) is kept; anything else that didn't come is dropped.
+      const expected = (t: ManifestTool) => !registered.some((r) => r.name === t.name) && !(t.source === 'handoff' && this._handoff);
+
+      const learned = registered.map((t) => this._manifestEntry(t)).filter((t) => t.source !== 'page');
+      for (const t of this._learnedTools?.tools ?? []) if (!learned.some((x) => x.name === t.name) && !expected(t)) learned.push(t);
+      const next: ToolManifest = { version: 'learned', tools: learned.sort((a, b) => a.name.localeCompare(b.name)) };
+      if (JSON.stringify(next) !== JSON.stringify(this._learnedTools)) storeManifest(this._manifestKey('-learned'), (this._learnedTools = next));
+
+      const config = this.toolManifest!;
+      const sources = manifestSources(config);
+      const added = learned.filter((t) => sources.includes(t.source) && !config.tools.some((c) => c.name === t.name));
+      const missing = config.tools.filter((t) => sources.includes(t.source) && expected(t));
+      if (added.length || missing.length) {
+        console.info(
+          `[nxis] tool manifest ${config.version} differs from the tools that loaded` +
+            (added.length ? `; added: ${added.map((t) => t.name).join(', ')}` : '') +
+            (missing.length ? `; not loaded: ${missing.map((t) => t.name).join(', ')}` : ''),
+        );
+        this._toolManifest = { ...config, tools: [...config.tools.filter((t) => !missing.includes(t)), ...added] };
+        storeManifest(this._manifestKey(), this._toolManifest);
+      }
+      if (this._els) void this._refreshToolCount();
+    })());
   }
 
   // ── Handoff ────────────────────────────────────────────────────────────────
@@ -5009,6 +5242,7 @@ export class NxisAgent extends HTMLElement {
     if (this.getAttribute('discover') === 'false') {
       // No site tools to find, but the handoff tools are still the page's.
       this._connect = this._registerHandoffBounded();
+      void this._connect.then(() => this._settleTools());
       return this._connect;
     }
     // The handoff targets are read beside discovery, so their tool registers with the rest rather than after it.
@@ -5049,6 +5283,7 @@ export class NxisAgent extends HTMLElement {
       // Part of connecting, so the first turn waits for the handoff tools: a turn that ran without
       // them could only claim, in words, to be handing the visitor over.
       .then(() => this._registerHandoffBounded());
+    void this._connect.then(() => this._settleTools());
     return this._connect;
   }
 
@@ -5065,12 +5300,24 @@ export class NxisAgent extends HTMLElement {
   /** The number on the tools button, from what the agent would be offered now. */
   private async _refreshToolCount(): Promise<void> {
     const tools = await this._harness.offeredTools();
-    this._els.toolsCount.textContent = String(tools.length);
-    this._els.toolsCount.hidden = tools.length === 0;
-    this._els.toolsBtn.setAttribute(
-      'aria-label',
-      tools.length ? `Tools on this page, ${tools.length}` : 'Tools on this page',
-    );
+    const loading = (await this._loadingTools()).length;
+    const total = tools.length + loading;
+    const count = this._els.toolsCount;
+    count.textContent = String(total);
+    count.hidden = total === 0;
+    // Tools named by the manifest and still loading are counted, and said: "8 tools, 2 loading".
+    const said = loading ? `${total} tools, ${loading} loading` : '';
+    count.classList.toggle('loading', !!loading);
+    if (said) this._els.toolsBtn.title = said;
+    else this._els.toolsBtn.removeAttribute('title');
+    this._els.toolsBtn.setAttribute('aria-label', total ? `Tools on this page, ${said || total}` : 'Tools on this page');
+  }
+
+  /** The manifest's tools still loading, as the model is offered them. */
+  private async _loadingTools(): Promise<ModelContextToolInfo[]> {
+    if (!this.toolManifest) return [];
+    const registered = (await this.toolSource.modelContext()?.getTools().catch(() => [])) ?? [];
+    return this._pendingTools(registered);
   }
 
   /**
@@ -5091,12 +5338,12 @@ export class NxisAgent extends HTMLElement {
     pop.innerHTML = `${head}<div class="tp-empty">Looking for tools…</div>`;
 
     const tools = await this._harness.offeredTools();
+    const loading = await this._loadingTools();
     if (!this._toolsOpen) return;
-    this._els.toolsCount.textContent = String(tools.length);
-    this._els.toolsCount.hidden = tools.length === 0;
+    void this._refreshToolCount();
 
     pop.innerHTML = head;
-    if (!tools.length) {
+    if (!tools.length && !loading.length) {
       pop.insertAdjacentHTML('beforeend', '<div class="tp-empty">No tools on this page yet.</div>');
       return;
     }
@@ -5104,16 +5351,17 @@ export class NxisAgent extends HTMLElement {
     const readOnly = (t: ModelContextToolInfo) => !!t.annotations?.readOnlyHint;
     const onPage = tools.filter((t) => !isSiteTool(t) && !readOnly(t));
     const acrossSite = tools.filter((t) => isSiteTool(t) || readOnly(t));
-    const group = (label: string, list: ModelContextToolInfo[]) => {
+    const group = (label: string, list: ModelContextToolInfo[], loading = false) => {
       if (!list.length) return;
       const title = document.createElement('div');
       title.className = 'tp-grp';
       title.textContent = label;
       pop.appendChild(title);
-      for (const tool of list) pop.appendChild(this._toolRow(tool));
+      for (const tool of list) pop.appendChild(this._toolRow(tool, loading));
     };
     group('On this page', onPage);
     group('Across the site', acrossSite);
+    group('Loading', loading, true);
 
     if (tools.some((t) => !readOnly(t))) {
       pop.insertAdjacentHTML(
@@ -5124,7 +5372,7 @@ export class NxisAgent extends HTMLElement {
   }
 
   /** One tool in the menu: what it is, whether it writes, and a lock. */
-  private _toolRow(tool: ModelContextToolInfo): HTMLElement {
+  private _toolRow(tool: ModelContextToolInfo, loading = false): HTMLElement {
     const site = isSiteTool(tool);
     const reads = !!tool.annotations?.readOnlyHint;
     const base = FRIENDLY_TOOL_NAMES[tool.name] ?? humanize(withoutSiteSuffix(tool.name));
@@ -5156,7 +5404,7 @@ export class NxisAgent extends HTMLElement {
 
     const kind = document.createElement('span');
     kind.className = 'tp-kind';
-    kind.textContent = reads ? 'reads' : 'asks first';
+    kind.textContent = loading ? 'loading' : reads ? 'reads' : 'asks first';
 
     const lock = document.createElement('span');
     lock.className = 'tp-lock';
@@ -5349,8 +5597,10 @@ export class NxisAgent extends HTMLElement {
    * How much of the page the agent takes when open.
    *
    * `'window'`, the default, docks it in the corner at
-   * `--window-w` × `--window-h` (400 × 620 by default), for a site whose own
-   * content should stay visible and usable beside it. `'fullscreen'` covers
+   * `--window-w` × `--window-h` (400 × 704 by default), 8px above the
+   * launcher, which stays in view and closes it, for a site whose own
+   * content should stay visible and usable beside it. A short viewport
+   * shrinks the window to fit. `'fullscreen'` covers
    * the page, which suits a site where the agent is the experience. Below
    * 520px a window covers the page anyway, since at that width the two are
    * the same thing.
@@ -5398,8 +5648,10 @@ export class NxisAgent extends HTMLElement {
    * to the viewport: a preview of what a visitor sees.
    *
    * The same launcher, window, header, composer and footer as `'window'`
-   * mode, at the same insets (20px from the bottom right) and the same
-   * `--window-w` × `--window-h`, capped to the host's size less 16px a side.
+   * mode, 20px from the bottom right and at `--window-w` × `--window-h`
+   * (400 × 620 by default), capped to the host's size less 16px a side. The
+   * window covers the launcher while open, as there is no room in a preview
+   * box for both.
    * The host gives the element its size, as for `'inline'`. The launcher
    * opens the window, the close button closes it back to the launcher, and
    * `auto-open` starts it open (without taking focus).
@@ -5655,7 +5907,7 @@ export class NxisAgent extends HTMLElement {
     const root = this.shadowRoot;
     if (!root) return;
     const logo = this._logoMarkup();
-    root.querySelectorAll('.launcher, .brand').forEach((node) => {
+    root.querySelectorAll('.l-mark, .brand').forEach((node) => {
       node.innerHTML = logo;
     });
     const heading = root.querySelector('.main-head h2');
@@ -5666,10 +5918,19 @@ export class NxisAgent extends HTMLElement {
     }
 
     this._paintProvenance();
-    const launcher = root.querySelector('.launcher');
-    launcher?.setAttribute('title', `Open ${this._name}`);
-    launcher?.setAttribute('aria-label', `Open ${this._name}`);
+    this._paintLauncher();
     root.querySelector('.overlay')?.setAttribute('aria-label', this._name);
+  }
+
+  /** The launcher names what a press does: open the agent, or close the window it opened. */
+  private _paintLauncher(): void {
+    const launcher = this.shadowRoot?.querySelector('.launcher');
+    if (!launcher) return;
+    const open = this.isOpen;
+    const label = open ? 'Close chat' : `Open ${this._name}`;
+    launcher.setAttribute('aria-expanded', String(open));
+    launcher.setAttribute('aria-label', label);
+    launcher.setAttribute('title', label);
   }
 
   /**
@@ -5721,7 +5982,7 @@ export class NxisAgent extends HTMLElement {
 
   private _template(): string {
     return `
-    <button class="launcher" title="Open ${escapeHtml(this._name)}" aria-label="Open ${escapeHtml(this._name)}">${this._logoMarkup()}</button>
+    <button class="launcher" aria-expanded="false" title="Open ${escapeHtml(this._name)}" aria-label="Open ${escapeHtml(this._name)}"><span class="l-mark">${this._logoMarkup()}</span>${ICON_CHEVRON_DOWN}</button>
     <div class="overlay" role="dialog" aria-label="${escapeHtml(this._name)}">
       <div class="scrim" hidden></div>
       <aside class="side">
@@ -5751,6 +6012,7 @@ export class NxisAgent extends HTMLElement {
         </button>
         <div class="thread"></div>
         <div class="statusline"></div>
+        <p class="notice" hidden></p>
         <div class="composer">
           <div class="cbox">
             <textarea rows="1" placeholder="Message the agent…" aria-label="Message the agent"></textarea>
@@ -5872,6 +6134,16 @@ const AGENT_CSS = `
       }
       .launcher:hover { transform: translateY(-2px); box-shadow: var(--shadow); }
       .launcher svg, .launcher img { width: 34px; height: auto; display: block; }
+      .l-mark { display: flex; }
+      .launcher .l-close { display: none; width: 24px; color: var(--ink-2); }
+      .launcher[aria-expanded="true"] .l-mark { display: none; }
+      .launcher[aria-expanded="true"] .l-close { display: block; }
+      /* An open window sits above the launcher, which stays in view over the
+         panel's layer to close it. Not over a full-screen panel, a phone-width
+         window (the whole screen) or a contained preview. */
+      @media (min-width: 521px) {
+        .launcher:has(~ .overlay.window.show:not(.contained)) { z-index: 10000; }
+      }
 
       .overlay { position: fixed; inset: 0; z-index: 9999; display: none; background: var(--bg); color: var(--ink); }
       .overlay.show { display: flex; animation: fade .2s ease; }
@@ -5881,13 +6153,16 @@ const AGENT_CSS = `
          The same panel, docked in a corner rather than covering the
          page — for a site that wants an assistant beside its content
          instead of in front of it. The host sets the size through
-         --window-w and --window-h. */
+         --window-w and --window-h. It opens 8px above the 56px launcher,
+         and a short viewport shrinks it (down to 80px) rather than pushing
+         its top off screen. */
       .overlay.window {
-        inset: auto; right: 20px; bottom: 20px;
-        width: min(var(--window-w, 400px), calc(100vw - 32px));
-        height: min(var(--window-h, 620px), calc(100vh - 32px));
+        inset: auto; right: 20px; bottom: calc(20px + 56px + 8px);
+        width: min(var(--window-w, 400px), calc(100dvw - 20px));
+        height: min(var(--window-h, 704px), calc(100vh - 104px));
+        min-height: 80px;
         border: 1px solid var(--border-strong);
-        border-radius: var(--radius);
+        border-radius: 24px;
         box-shadow: 0 24px 60px rgba(15,23,42,.22);
         overflow: hidden;
       }
@@ -5975,7 +6250,7 @@ const AGENT_CSS = `
       /* ── Contained: the window and launcher in the host's box ── */
       :host([contained]) { display: block; position: relative; z-index: 0; height: 100%; overflow: hidden; }
       :host([contained]) .launcher, .overlay.contained { position: absolute; }
-      .overlay.contained.window { width: min(var(--window-w, 400px), calc(100% - 32px)); height: min(var(--window-h, 620px), calc(100% - 32px)); }
+      .overlay.contained.window { bottom: 20px; border-radius: var(--radius); min-height: 0; width: min(var(--window-w, 400px), calc(100% - 32px)); height: min(var(--window-h, 620px), calc(100% - 32px)); }
 
       /* ── Side panel ─────────────────────────────────────────────── */
       .scrim { display: none; }
@@ -6249,6 +6524,7 @@ const AGENT_CSS = `
       .tools-btn svg { width: 17px; height: 17px; }
       .tools-count { position: absolute; top: -7px; right: -7px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: var(--ink); color: var(--bg); font-size: 10px; font-weight: 600; display: grid; place-items: center; border: 2px solid var(--bg); }
       .tools-count[hidden] { display: none; }
+      .tools-count.loading { background: var(--ink-3); }
       .tools-pop { position: absolute; left: -4px; bottom: calc(100% + 12px); z-index: 20; width: 320px; max-width: calc(100vw - 48px); max-height: 380px; overflow-y: auto; background: var(--bg); border: 1px solid var(--border-strong); border-radius: 13px; box-shadow: 0 14px 36px rgba(15,23,42,.16), 0 2px 6px rgba(15,23,42,.06); padding: 6px; }
       .tools-pop[hidden] { display: none; }
       .overlay.window .tools-pop, .overlay.inline .tools-pop { width: 296px; }
@@ -6364,6 +6640,21 @@ ${REMOTE_ANSWER_CSS}
       .powered:hover { color: var(--ink-2); background: var(--surface); }
       .powered:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
       .powered svg { width: 13px; height: auto; display: block; flex-shrink: 0; }
+      /* The privacy link: at 4.5:1 or better, and a 44px tap target that doesn't make the footer taller. On a narrow
+         panel the two items wrap. */
+      .foot { flex-wrap: wrap; align-items: center; column-gap: 2px; }
+      .foot .sep { color: var(--ink-3); font-size: 10px; }
+      .foot .privacy {
+        display: inline-flex; align-items: center; min-height: 44px; margin: -12px 0; padding: 0 10px;
+        font-family: var(--mono); font-weight: 500; font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase;
+        color: var(--ink-2); text-decoration: underline; text-underline-offset: 2px; border-radius: var(--radius-pill);
+      }
+      .foot .privacy:hover { color: var(--ink); }
+      .privacy:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+      /* A new conversation's notice: quiet helper text, the composer's own secondary size and color. */
+      .notice { margin: 0; padding: 6px 20px 0; text-align: center; font-size: 12px; line-height: 1.5; color: var(--ink-2); }
+      .overlay.window .notice, .overlay.inline .notice { padding: 6px 12px 0; }
+      .notice .privacy { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 
       /* ── Inline generated form ──────────────────────────────────── */
       .genform { width: 100%; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px 18px 16px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 13px; }

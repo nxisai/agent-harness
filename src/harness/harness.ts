@@ -33,6 +33,7 @@ import { LocalGemmaProvider } from '../engine.js';
 import type { CacheHint, Completion, CompletionRequest, ModelProvider } from '../providers/types.js';
 import { retryingProvider } from '../providers/transient.js';
 import { WebMcpTools } from './tools/webmcp.js';
+import { pendingLabel, waitForTool, TOOL_WAIT_MS } from './tools/manifest.js';
 import {
   formNoun,
   handoffFor,
@@ -115,6 +116,16 @@ export interface HarnessOptions {
   maxSiteTools?: number;
   /** This agent's name, used in warnings and the default unavailable message. */
   name?: string;
+  /**
+   * Tools the page will offer that haven't registered yet (from a tool manifest), offered beside those that have
+   * so a turn never answers as if they didn't exist. A call to one waits for it to register, for at most
+   * {@link toolWait} milliseconds, and then runs as any call does.
+   *
+   * @param registered - What is registered now.
+   */
+  pending?(registered: ModelContextToolInfo[]): ModelContextToolInfo[];
+  /** How long a call to a pending tool waits for it, in milliseconds. Defaults to 15 seconds. */
+  toolWait?(): number;
   /**
    * What to say when none of this agent's tools are on the page.
    *
@@ -513,6 +524,10 @@ export class AgentHarness {
   private lastRead: DoneRead | null = null;
   /** The tools this turn offered, for a read that runs after the turn returned (a field asked, a confirmation). */
   private turnTools: ModelContextToolInfo[] = [];
+  /** The tools this turn offered that hadn't registered yet; see {@link HarnessOptions.pending}. */
+  private pendingNow = new Set<string>();
+  /** Pending tools this turn waited for in vain: a second call fails at once. */
+  private gaveUp = new Set<string>();
   /** The guardrails, once a turn has loaded them, and the provider through them. */
   private g!: Guardrails;
   private m!: ModelProvider;
@@ -712,7 +727,7 @@ export class AgentHarness {
     if (this.stopped) {
       return this.stopTurn(bubble, messages, goal);
     }
-    const visible = this.visibleTools(registered, goal);
+    const visible = this.withPending(this.visibleTools(registered, goal), registered);
     if (!visible.length) {
       bubble.finalize('');
       this.renderer.status('');
@@ -1019,7 +1034,7 @@ export class AgentHarness {
     bubble.thinking('Finding tools…');
     const registered = await this.toolSource.discoverTools(this.abort.signal);
     if (this.stopped) return this.stopTurn(bubble, messages, goal);
-    const { tools } = await this.takeover(this.visibleTools(registered, goal), registered);
+    const { tools } = await this.takeover(this.withPending(this.visibleTools(registered, goal), registered), registered);
     if (this.stopped) return this.stopTurn(bubble, messages, goal);
     // A form a target takes, while it can: the handoff starts instead, confirmed as any handoff is.
     const call = this.steer({ text: '', call: { name, args } } as Completion).call!;
@@ -1097,6 +1112,56 @@ export class AgentHarness {
       this.standingIn = target ? { target: target.name, run: pageFormTakenBy(target, this.registeredNow) } : null;
     }
     return completion;
+  }
+
+  /**
+   * The turn's tools and, after them, the pending ones this agent may use: those a manifest names that haven't
+   * registered yet. Noted, so a call to one waits for it ({@link awaitPending}).
+   */
+  private withPending(tools: ModelContextToolInfo[], registered: ModelContextToolInfo[]): ModelContextToolInfo[] {
+    const filter = this.opts.tools;
+    const pending = (this.opts.pending?.(registered) ?? []).filter((t) => !tools.some((x) => x.name === t.name) && (!filter || filter(t)));
+    this.pendingNow = new Set(pending.map((t) => t.name));
+    this.gaveUp.clear();
+    return [...tools, ...pending];
+  }
+
+  /**
+   * A call to a tool still loading: wait for it to register, with a status line in the thread, and return the
+   * registered tool as this turn offers it. When it doesn't come in time, the model reads that it isn't available
+   * right now (never that it doesn't exist) and says so.
+   *
+   * @returns The tool to run, or null when it didn't load or the turn was stopped.
+   */
+  private async awaitPending(tool: ModelContextToolInfo, messages: ChatMessage[]): Promise<ModelContextToolInfo | null> {
+    this.pendingNow.delete(tool.name);
+    const label = pendingLabel(tool.name);
+    const gaveUp = this.gaveUp.has(tool.name);
+    const working = this.renderer.streaming();
+    working.thinking(label);
+    this.renderer.status(label);
+    const mc = this.toolSource.modelContext();
+    const loaded = !!mc && !gaveUp && (await waitForTool(mc, tool.name, this.opts.toolWait?.() ?? TOOL_WAIT_MS, this.abort?.signal));
+    working.finalize('');
+    this.renderer.status('');
+    if (this.stopped) return null;
+    if (loaded) {
+      const registered = (await mc!.getTools()) ?? [];
+      const standing = this.standingIn;
+      const { tools } = await this.takeover(this.visibleTools(registered, this.goal), registered);
+      this.standingIn = standing;
+      const real = tools.find((t) => t.name === tool.name);
+      if (real) {
+        this.turnTools = this.turnTools.map((t) => (t.name === real.name ? real : t));
+        return real;
+      }
+    }
+    this.gaveUp.add(tool.name);
+    const why = `${tool.name} is part of this site but did not finish loading, so it is not available right now. Tell the visitor it can't be reached right now and to try again in a moment. Never say it doesn't exist or that you can't do this here.`;
+    messages.push({ role: 'user', content: `[${tool.name} did not go through]`, data: why });
+    this.opts.onMessages?.(messages);
+    this.failedRead = why;
+    return null;
   }
 
   /**
@@ -1252,6 +1317,11 @@ export class AgentHarness {
     rawArgs: Record<string, unknown> | undefined,
     messages: ChatMessage[],
   ): Promise<TurnResult> {
+    // Still loading: wait for it, then the call goes on with the registered tool.
+    if (this.pendingNow.has(tool.name) || this.gaveUp.has(tool.name)) {
+      const real = await this.awaitPending(tool, messages);
+      return real ? this.act(real, rawArgs, messages) : { decision: 'none' };
+    }
     // The form a handoff stands in for, held by this call's prompts until Send.
     const standIn = isHandoffTool(tool.name) ? this.standingIn : null;
     this.standingIn = null;
