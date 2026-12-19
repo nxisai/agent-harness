@@ -47,6 +47,29 @@ describe('actionCta', () => {
   });
 });
 
+describe('CommunicateAction (profiles="cards")', () => {
+  const only = { name: 'Dana Kim', potentialAction: { '@type': 'CommunicateAction' } };
+
+  it('draws "Contact" for a record whose only action is a CommunicateAction', () => {
+    expect(actionCta(only, undefined, { communicate: true })).toEqual({ label: 'Contact', message: 'Contact Dana Kim' });
+    expect(actionCta({ ...only, potentialAction: { '@type': 'https://schema.org/CommunicateAction' } }, undefined, { communicate: true })?.label).toBe('Contact');
+  });
+
+  it('comes after every other action: Quote, Ask, Reserve, Schedule and Apply keep their labels and order', () => {
+    const at = (t: string) => actionCta({ name: 'Acme', potentialAction: [{ '@type': 'CommunicateAction' }, { '@type': t }] }, undefined, { communicate: true });
+    expect(at('QuoteAction')).toEqual({ label: 'Get a quote', message: 'Get a quote from Acme' });
+    expect(at('AskAction')).toEqual({ label: 'Contact', message: 'Contact Acme' });
+    expect(at('ReserveAction')).toEqual({ label: 'Reserve', message: 'Reserve at Acme' });
+    expect(at('ScheduleAction')).toEqual({ label: 'Book an appointment', message: 'Book an appointment at Acme' });
+    expect(at('ApplyAction')).toEqual({ label: 'Apply', message: 'Apply to Acme' });
+  });
+
+  it('without the flag, the map is exactly as it was: no button', () => {
+    expect(actionCta(only)).toBeUndefined();
+    expect(actionCta(only, undefined, {})).toBeUndefined();
+  });
+});
+
 describe('A2UI result cards', () => {
   it('carry the action as at most one button', () => {
     expect(toCardData(mcmanus).actions).toEqual([{ label: 'Get a quote', message: 'Get a quote from McManus Electric' }]);

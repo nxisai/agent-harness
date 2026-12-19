@@ -273,3 +273,33 @@ describe('in the element', () => {
     expect(ask).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('a profile card’s link chips (profiles="cards")', () => {
+  const dana: AnswerCard = {
+    title: 'Dana Kim',
+    facts: ['Tankless water heaters'],
+    icons: ['wrench'],
+    shape: 'person',
+    links: ['https://www.linkedin.com/in/dana-kim-example', 'http://insecure.example/dana', 'https://angi.example/copperline'],
+  };
+
+  it('open only past the check, in a new tab with no opener or referrer, and never an http address', () => {
+    const handlers = handlersWith(() => false);
+    const box = resultsAnswer([dana], undefined, handlers);
+    document.body.append(box);
+    const chips = [...box.querySelectorAll<HTMLAnchorElement>('a.ra-chip')];
+    expect(chips.map((a) => a.textContent)).toEqual(['linkedin.com', 'angi.example']);
+    expect(chips.map((a) => [a.target, a.rel])).toEqual([
+      ['_blank', 'noopener noreferrer'],
+      ['_blank', 'noopener noreferrer'],
+    ]);
+    expect(click(chips[0])).toBe(false);
+    expect(handlers.allow).toHaveBeenCalledWith('https://www.linkedin.com/in/dana-kim-example');
+  });
+
+  it('allowed, they open', () => {
+    const box = resultsAnswer([dana], undefined, handlersWith(() => true));
+    document.body.append(box);
+    expect(click(box.querySelector('a.ra-chip')!)).toBe(true);
+  });
+});

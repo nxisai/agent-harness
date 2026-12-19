@@ -81,7 +81,7 @@ import {
   type ActionItem,
   type ActionStep,
 } from './action-card.js';
-import { citeCards, resultsAnswer, RESULTS_ANSWER_CSS, syncPlayButtons, type AnswerCard, type AnswerHandlers } from './result-pick.js';
+import { addIcons, citeCards, resultsAnswer, RESULTS_ANSWER_CSS, syncPlayButtons, type AnswerCard, type AnswerHandlers } from './result-pick.js';
 import { allowedLink, anchor, citeViews, linkNodes, REMOTE_ANSWER_CSS, withoutNote, type LinkPolicy } from './remote-answer.js';
 import type { LocalSource } from './sources.js';
 import { buildEnvelope, extensionPart, readCard, type HandoffAnswer } from '../handoff/envelope.js';
@@ -92,7 +92,9 @@ import type { Surfaces } from './surfaces.js';
 import type { MediaController } from '../media/index.js';
 import { extractRecords, hoursText, openStatus, recordFacts } from '../harness/records.js';
 import { hoursStatus, isEmergencyRecord, readOpeningHours, type OpeningHours } from '../harness/opening-hours.js';
-import { access, accessAction, archetype, compact, entityLabel, groupOf, mediaKind, nameOf, onceEach, reviewFacts, reviewStars, subtitle as byline, telHref, type Archetype, type MediaKind } from '../harness/entity.js';
+import { access, accessAction, archetype, compact, entityLabel, groupOf, idIndex, mediaKind, nameOf, onceEach, reviewFacts, reviewStars, subtitle as byline, telHref, type Archetype, type MediaKind, type ProfileShape } from '../harness/entity.js';
+// Types only: profile cards load by a dynamic import() when the element has profiles="cards" (see _loadProfiles).
+import type { ProfileContext, ProfileIcon } from '../harness/profile.js';
 import type { ResultPick } from '../harness/recommend.js';
 import { resumePendingAction } from '../harness/tools/resume.js';
 import { findHandoffForm, handoffUrl, startFormMessage, startMessage, takeInboundHandoff, type InboundHandoff } from '../harness/tools/inbound.js';
@@ -475,6 +477,12 @@ interface ResultCard {
   ctas?: CardCtas;
   /** An event's record, compacted: its card is drawn from it when it is shown, so "past" is said as of then. */
   event?: Record<string, unknown>;
+  /** A profile card's parts (`profiles="cards"`): see {@link AnswerCard}. */
+  shape?: ProfileShape;
+  credential?: string;
+  tenure?: string;
+  icons?: ProfileIcon[];
+  links?: string[];
 }
 
 type ThreadItem =
@@ -832,6 +840,8 @@ export class NxisAgent extends HTMLElement {
   connectedCallback(): void {
     // The visitor's clock and page (Agent Studio's options), before anything reads them.
     this._applyVisitor();
+    // Profile cards' chunk, ahead of the first results it draws.
+    if (this._profilesOn()) void this._loadProfiles().catch(() => {});
     this.shadowRoot!.innerHTML = this._template();
     adoptCss(this.shadowRoot!, 'nxis-agent', AGENT_CSS);
     this._applyIdentity();
@@ -3276,11 +3286,37 @@ export class NxisAgent extends HTMLElement {
   private _ohRaw?: unknown;
   private _oh: OpeningHours | null = null;
 
-  /** Build a display card from a single record (a JSON-LD entity or a type row). */
-  private _entityCard(record: Record<string, unknown>): ResultCard {
+  /**
+   * Build a display card from a single record (a JSON-LD entity or a type row). With `profiles="cards"`, a profile
+   * is drawn as the person or organization it is about ({@link profileOf}), the other records of its result in `ctx`.
+   */
+  private _entityCard(record: Record<string, unknown>, ctx?: ProfileContext): ResultCard {
     // One shape whatever the server sent: expanded JSON-LD (`http://schema.org/name: [{"@value": …}]`) reads as
     // compact.
     const entity = compact(record);
+    const card = this._entityCardOf(entity);
+    const P = this._profileCards;
+    const profile = ctx && P?.profileOf(entity, ctx);
+    if (!profile || !P || !ctx) return card;
+    const ctas = P.profileCtas(profile, entity, ctx);
+    const { action: _action, ...rest } = card;
+    return {
+      ...rest,
+      title: profile.name,
+      type: typeTag(entity, { profiles: true, index: ctx.index }) ?? '',
+      ...(profile.line ? { byline: profile.line } : { byline: undefined }),
+      image: profile.image,
+      shape: profile.shape,
+      ...(profile.credential ? { credential: profile.credential } : {}),
+      ...(profile.tenure ? { tenure: profile.tenure } : {}),
+      facts: profile.facts.map((f) => f.text),
+      icons: profile.facts.map((f) => f.icon),
+      ...(profile.links.length ? { links: profile.links } : {}),
+      ...(ctas ? { ctas } : { ctas: undefined }),
+    };
+  }
+
+  private _entityCardOf(entity: Record<string, unknown>): ResultCard {
     const str = (v: unknown) => (v == null ? '' : String(Array.isArray(v) ? v[0] : v));
     const title = entityLabel(entity);
     const arch = archetype(entity);
@@ -3431,13 +3467,18 @@ export class NxisAgent extends HTMLElement {
     const items = this._extractItems(res);
     const title = humanize(withoutSiteSuffix(tool.name));
     // Site plumbing (breadcrumbs, the website, a picture) isn't drawn beside the things it came with.
-    const things = pick ? items : items.filter((e) => !isTechnicalRecord(compact(e)));
+    // With profile cards on, a team member's profile is no plumbing: it is looked through to the person.
+    // Until their chunk is here (it loads with the element), cards draw as they would without the attribute.
+    const profiles = this._profilesOn() && this._profileCards ? this._profileContext(items) : undefined;
+    if (this._profilesOn() && !this._profileCards) void this._loadProfiles().catch(() => {});
+    const tags = profiles ? { profiles: true, index: profiles.index } : undefined;
+    const things = pick ? items : items.filter((e) => !isTechnicalRecord(compact(e), tags));
     // One business once: records of one name, type and address are one row (a pick moves to the row it is in).
     const all = things.length ? things : items;
     const once = onceEach(all.map((e) => compact(e)));
     const shown = once.keep.map((i) => all[i]).slice(0, 12);
     if (pick) pick = { ...pick, index: once.at[pick.index] ?? pick.index };
-    let cards = shown.map((e) => this._entityCard(e));
+    let cards = shown.map((e) => this._entityCard(e, profiles));
     // An emergency: the first call a card offers is the emergency line, never the main one.
     if (!pick && isEmergency(this._turnGoal)) cards = emergencyFirst(cards, shown.map((e) => compact(e)));
     for (const c of cards) {
@@ -3490,6 +3531,7 @@ export class NxisAgent extends HTMLElement {
         ...(c.kind ? { kind: c.kind } : {}),
         ...(c.image ? { image: c.image } : {}),
         ...(c.figure ? { figure: c.figure } : {}),
+        ...(c.shape ? { shape: c.shape, credential: c.credential, tenure: c.tenure, icons: c.icons, links: c.links } : {}),
         ...(c.action
           ? { form: { label: c.action.label, message: c.action.message } }
           : form
@@ -3524,6 +3566,8 @@ export class NxisAgent extends HTMLElement {
       allow: this._allow,
     });
     if (hasEvents && !m) this._loadEvents().then(() => el.isConnected && el.replaceWith(this._resultsEl(item)), () => {});
+    // A profile card saved with the conversation draws its icons once their chunk is here.
+    else if (!this._profileCards && item.cards.some((c) => c.shape)) this._loadProfiles().then(() => el.isConnected && el.replaceWith(this._resultsEl(item)), () => {});
     return el;
   }
 
@@ -3645,6 +3689,35 @@ export class NxisAgent extends HTMLElement {
       return this._resultsElLegacy(item);
     }
     return wrap;
+  }
+
+  // ── Profile cards (profiles="cards") ────────────────────────────────────────────────────────────────────────
+
+  /** `profiles="cards"`: a profile draws as the person or organization it is about. Absent, cards are as they were. */
+  private _profilesOn(): boolean {
+    return this.getAttribute('profiles') === 'cards';
+  }
+
+  /** The profile cards' chunk, once loaded. See ./profile-cards.ts. */
+  private _profileCards?: typeof import('./profile-cards.js');
+  private _profileLoad?: Promise<unknown>;
+  private _loadProfiles(): Promise<unknown> {
+    return (this._profileLoad ??= import('./profile-cards.js').then(
+      (m) => {
+        addIcons(m.PROFILE_ICONS);
+        this._profileCards = m;
+      },
+      (err) => {
+        this._profileLoad = undefined;
+        throw err;
+      },
+    ));
+  }
+
+  /** What a profile card reads beside its record: the result's other records, and the site's name. */
+  private _profileContext(items: Record<string, unknown>[]): ProfileContext {
+    const records = items.map((e) => compact(e));
+    return { index: idIndex(records), records, siteName: this._siteName() };
   }
 
   // ── In-chat playback (media="play") ─────────────────────────────────────────────────────────────────────────
@@ -4333,6 +4406,7 @@ export class NxisAgent extends HTMLElement {
       contact: this._contact,
       pending: (registered) => this._pendingTools(registered),
       toolWait: () => this.toolWait,
+      profiles: () => this._profilesOn(),
     });
   }
 
@@ -4360,6 +4434,7 @@ export class NxisAgent extends HTMLElement {
         contact: this._contact,
         pending: (registered) => this._pendingTools(registered),
         toolWait: () => this.toolWait,
+        profiles: () => this._profilesOn(),
       });
     }
 

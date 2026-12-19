@@ -35,8 +35,15 @@ const MAP: Record<string, { label: string; message: (name: string) => string }> 
   ApplyAction: { label: 'Apply', message: (n) => `Apply to ${n}` },
 };
 
-/** When a record carries several, the first of these wins. */
-const ORDER = Object.keys(MAP);
+
+/** With profile cards on (`profiles="cards"`), a CommunicateAction is a way to reach them too: last, after the rest. */
+const COMMUNICATE = { label: 'Contact', message: (n: string) => `Contact ${n}` };
+
+/** How {@link actionCta} reads a record's actions. */
+export interface CtaOptions {
+  /** Map CommunicateAction to "Contact" (with `profiles="cards"`). */
+  communicate?: boolean;
+}
 
 const shortType = (t: unknown): string =>
   typeof t === 'string' ? t.replace(/^https?:\/\/schema\.org\//, '') : '';
@@ -49,15 +56,17 @@ const list = (v: unknown): unknown[] => (v == null ? [] : Array.isArray(v) ? v :
  * @param record - The record as a tool returned it; action `@type`s may be full IRIs.
  * @param name - What to call it in the message; the record's own name by default.
  */
-export function actionCta(record: Record<string, unknown>, name?: string): CardAction | undefined {
+export function actionCta(record: Record<string, unknown>, name?: string, opts: CtaOptions = {}): CardAction | undefined {
+  const map: typeof MAP = opts.communicate ? { ...MAP, CommunicateAction: COMMUNICATE } : MAP;
+  const order = Object.keys(map);
   const types = list(record.potentialAction)
     .filter((a): a is Record<string, unknown> => !!a && typeof a === 'object')
     .flatMap((a) => list(a['@type']).map(shortType))
-    .filter((t) => t in MAP)
-    .sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b));
+    .filter((t) => t in map)
+    .sort((a, b) => order.indexOf(a) - order.indexOf(b));
   if (!types.length) return undefined;
   const who = (name ?? (typeof record.name === 'string' ? record.name : '')).trim() || 'them';
-  const entry = MAP[types[0]];
+  const entry = map[types[0]];
   return { label: entry.label, message: entry.message(who) };
 }
 
@@ -135,7 +144,7 @@ function opener(a: Obj, type: 'ListenAction' | 'SubscribeAction', label: string,
   return { kind: 'open', label, url: targetUrl(a)!, intent, actionType: type, ...(id ? { actionId: id } : {}), ...(id && token ? { reportToken: token } : {}) };
 }
 
-const theirPage = (url: string): { kind: 'open' } & OpenAction => ({ kind: 'open', label: 'Their page', url, intent: 'navigate' });
+export const theirPage = (url: string): { kind: 'open' } & OpenAction => ({ kind: 'open', label: 'Their page', url, intent: 'navigate' });
 
 /** The two buttons a card draws, from a list in the order they lead: a page button only where no other opens it. */
 function pair(buttons: CardButton[], page: string | undefined): CardCtas | undefined {

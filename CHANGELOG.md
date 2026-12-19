@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.19.0 (2026-12-19)
+
+Profile cards, behind a new attribute. A page that doesn't set `profiles="cards"` draws every card exactly as in 0.18.0.
+
+### Added
+
+- **`profiles="cards"` draws a ProfilePage as the person or business it is about.** The card takes the page's first Person `mainEntity`, else its first Organization, and falls back to the page itself when that subject has no name.
+  - The name, with "job title · employer" under it. The employer comes from `worksFor` (or an `OrganizationRole`), else from an `affiliation` that isn't a school.
+  - The photo, round for a person, with initials as the fallback.
+  - A credential badge ("Licensed", "Certified" or the degree), and "N years with the team" only when a role states its `startDate`.
+  - Up to three facts, each with an icon: what they know about, credentials, education and memberships. A membership of their own employer is left out.
+  - Up to three `sameAs` links as chips, https only, labeled with the host name.
+  - Actions: the person's own (for example "Book with Dana"), else the business's booking or question action, worded for the person. A `CommunicateAction` draws "Contact".
+- **Team members are kept in search results** with the attribute, and a recommendation can name the person and give reasons from their record.
+- **`HarnessOptions.profiles`**, read from the attribute on each search.
+
+### Changed
+
+- **Sizes.** The profile model and its icons load as a separate chunk (`profile-cards`, about 3.9 KB gzip) only when the attribute is set. The page-load graph grows by about 1.95 KB.
+
 ## 0.18.0 (2026-12-17)
 
 Three additions on top of 0.17.7: the agent knows the tools still loading and waits for them, the window sits above a launcher that closes it, and a new conversation can say it is an AI with a link to the site's privacy policy. A page that sets none of the new properties gets the new window size and the launcher that closes it, and nothing else changes.

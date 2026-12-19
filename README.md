@@ -27,7 +27,7 @@ The element registers itself, finds the page's tools, and renders a chat surface
 `npm run build:cdn` builds the element as a self-contained browser bundle, for a page that loads it from a URL with no npm install and no bundler:
 
 ```html
-<script type="module" src="https://<cdn>/harness/0.18.0/ui.js"
+<script type="module" src="https://<cdn>/harness/0.19.0/ui.js"
         integrity="sha384-…" crossorigin="anonymous"></script>
 <nxis-agent></nxis-agent>
 ```
@@ -268,6 +268,7 @@ Both flags go false at a specialist handoff, which swaps the system prompt and t
 | `auto-open` | present | Open on connect. With `contained`, without taking focus. |
 | `media` | `play`, `open` (default) | `play`: free episodes and videos play in a docked player inside the chat instead of opening their page. See [Media in the chat](#media-in-the-chat). |
 | `media-play` | `unmarked` | With `media="play"`, records that say nothing about access play too. |
+| `profiles` | `cards` | Draw a profile as the person or business it is about, and keep a team member's profile in search results so the agent can recommend them. Off by default; without it, cards are exactly as they were. See [Profiles in the chat](#profiles-in-the-chat). |
 | `link-origins` | origins, space-separated | Other origins a handoff target's reply may link to, and the agent may open (`open_page`, a card's link) without asking, besides this page's own. See [Links in a reply](docs/handoff.md#links-in-a-reply) and [Guardrails](#guardrails). |
 | `guardrails` | `strict` | Selects the strict preset. See [Guardrails](#guardrails). |
 | `guardrails-src` | URL | Where the model proxy serves its guardrails policy (usually the proxy's own endpoint, `/api/agent`). Fetched by the guardrails' lazy code, cached with its ETag, and merged over `guardrails` tighten-only. If it can't be fetched, the built-in defaults apply. See [docs/guardrails-policy.md](docs/guardrails-policy.md). |
@@ -423,6 +424,15 @@ Playing is opt-in: `<nxis-agent media="play">`. Listen, "Listen to preview" and 
 - **When it can't play here** (the page's Content-Security-Policy refuses the file, the file errors, or no frame arrives 15 s after Play), its host is blocked for the session, the bar says "Can't play here. Open the episode page", and its buttons open the page again. HLS plays only where the browser plays it natively; DASH and embeds open the page. No HLS library is bundled.
 - **Counted** as the NxisAI app counts it: the first play of each item reports `page_open` with its ListenAction or WatchAction, once per page load. Each play, pause, end, error and block is also an `nxis-media` event on the element (`detail.type`, `id`, `kind`, `title`, `page`), for the site's own analytics.
 - **Controls:** play/pause, a scrubber, the time, speed (1×, 1.25×, 1.5×, 2×), the transcript, the item's page, and close; Space or K, ←/→ 5 s, J/L 10 s. The page's Content-Security-Policy must allow the files' host in `media-src`.
+
+### Profiles in the chat
+
+Opt-in: `<nxis-agent profiles="cards">`. A `ProfilePage` is then drawn from its `mainEntity`, the person or business the page is about, rather than from the page's own title. Without the attribute, cards are exactly what they were.
+
+- **Who it is.** The first `mainEntity` that is a Person, else the first Organization, inline or found among the same result's records by `@id`. A page whose subject has no `name`, or is only an `@id` the result doesn't hold, is drawn as the page: its name without the site's own name at the end, "Profile page", a person outline, its description and "Their page". A Person or Organization record is its own subject.
+- **Kept in results.** A team member's profile is no longer left out as part of the site's structure: a ProfilePage about an Organization, or about a Person with a `jobTitle`, a `worksFor` or `knowsAbout`, is tagged with the subject's type ("Team" for a person) and kept, and a recommendation reads the person's facts, so its reasons are theirs ("Specializes in tankless water heaters"). Other ProfilePages (a forum member's or a blog author's page) are still left out.
+- **The card.** The person's name; their `jobTitle` and employer joined by " · " (an organization: its type in words and its town, from the site's business record of the same `@id` or `url`, or no line); their photo from `image`, https only, loaded lazily with `referrerpolicy="strict-origin-when-cross-origin"`, initials if it is missing or fails, on a round tile (an organization's is square with soft corners); "Licensed", "Certified" or a degree's name from the first credential's `credentialCategory`, and "N years with the team" only from a `worksFor` role's `startDate`; up to three facts with an icon each, in order: what they do (`knowsAbout`, up to four), credentials (`hasCredential`), schooling (`alumniOf`), memberships (`memberOf`), the description only when none of these or `sameAs` exist; and up to three `sameAs` addresses as chips with their host name, https only, opening in a new tab with no opener or referrer, past the guardrails' navigation check. There are no brand marks, and nothing says "Verified": the credential is the site's own claim.
+- **The buttons.** The person's own action first ("Book with Dana" for a ScheduleAction, "Ask Dana a question" for an AskAction). Without one, the business's ScheduleAction or AskAction is borrowed: its message names the person ("Book an appointment with Dana Kim at Hatzel & Sons Plumbing"), and the button names them only when the booking can carry them (a field for a staff choice or a note), else "Book a visit". A CommunicateAction draws "Contact". The second button is "Their page", from the subject's `url`. Every press is a message the agent carries out through the site's own actions and their policy, as any other card's.
 
 ### Events in the chat
 

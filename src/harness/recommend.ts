@@ -16,6 +16,7 @@
 import type { ChatMessage } from '../engine.js';
 import type { Completion, ModelProvider } from '../providers/types.js';
 import type { ModelContextToolInfo } from '../types.js';
+import { compact, idIndex } from './entity.js';
 import { factLines, recordFacts, type RecordFacts } from './records.js';
 import { visitorNow } from './visitor.js';
 
@@ -48,6 +49,11 @@ export interface RecommendRequest {
   transcribe?: (c: Completion) => Completion;
   /** How many records the model compares. Defaults to eight. */
   limit?: number;
+  /**
+   * Read a profile as the person or organization it is about (`profiles="cards"`), so the reasons are theirs:
+   * "Specializes in tankless water heaters", not the page's.
+   */
+  profiles?: boolean;
 }
 
 const TOOL: ModelContextToolInfo = {
@@ -80,7 +86,10 @@ export async function recommend(req: RecommendRequest): Promise<ResultPick | nul
   const now = req.now ?? visitorNow();
   const records = req.records.slice(0, req.limit ?? 8);
   if (records.length < 2) return null;
-  const facts = records.map((r) => recordFacts(r, now));
+  const ctx = req.profiles ? { index: idIndex(req.records), records: req.records.map((r) => compact(r)) } : undefined;
+  // Loaded only with profiles on, as the element's profile cards are.
+  const P = ctx ? await import('./profile.js') : undefined;
+  const facts = records.map((r) => (P && ctx ? P.subjectFacts(r, now, ctx) : recordFacts(r, now)));
   const listing = facts.map((f, i) => `${i + 1}. ${f.name}\n${factLines(f).map((l) => `   - ${l}`).join('\n')}`).join('\n');
 
   const messages: ChatMessage[] = [

@@ -54,6 +54,7 @@ import { extractRecords, hoursNote } from './records.js';
 import { withoutHiddenFields } from './tools/hidden-fields.js';
 import { planOrder, quantityFields, quantityLabel, rememberOffers, unavailableQuantities } from './tools/order.js';
 import { recommend, type ResultPick } from './recommend.js';
+import { compact, idIndex, profileSubject } from './entity.js';
 import { HANDOFF_SESSION_RESULT, TALK_TO_A_PERSON_TOOL, isHandoffTool, refreshHandoffTools } from '../handoff/tools.js';
 import { handoffCallFor, listedTargets, takingNow, handoffToolFor, pageFormTakenBy, standInFor, takerOf } from '../handoff/takes.js';
 import type { HandoffController, HandoffTarget } from '../handoff/controller.js';
@@ -159,6 +160,11 @@ export interface HarnessOptions {
    * per search.
    */
   recommend?: boolean;
+  /**
+   * Whether profiles are read as the person or organization they are about (the element's `profiles="cards"`):
+   * a recommendation's reasons and the name it is said by are the subject's. Read per search. Off by default.
+   */
+  profiles?: () => boolean;
   /** The clock "open now" is judged by. For tests. */
   now?: () => Date;
   /** Called whenever the conversation changes, for hosts that persist it. */
@@ -1540,6 +1546,7 @@ export class AgentHarness {
     if (this.opts.recommend === false || !this.goal) return null;
     // Records of things, not rows of a type listing: something with a name and a kind.
     const records = extractRecords(res).filter((r) => typeof r.name === 'string' && r['@type'] != null);
+    const profiles = !!this.opts.profiles?.();
     if (records.length < 2) return null;
     const bubble = this.renderer.streaming();
     bubble.thinking('Comparing them…');
@@ -1551,8 +1558,11 @@ export class AgentHarness {
         now: this.opts.now?.(),
         signal: this.abort?.signal,
         transcribe: withTranscribedCall,
+        profiles,
       });
-      return pick ? { pick, name: String(records[pick.index].name) } : null;
+      const named = pick && profiles ? profileSubject(compact(records[pick.index]), idIndex(records.map((r) => compact(r)))) : undefined;
+      const name = named && named.shape !== 'page' ? String(named.subject.name) : String(pick?.index !== undefined ? records[pick.index].name : '');
+      return pick ? { pick, name } : null;
     } catch {
       // Stopped, or the model failed: the results stand on their own.
       return null;

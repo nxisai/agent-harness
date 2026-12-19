@@ -227,6 +227,14 @@ export interface RecordFacts {
   since?: number;
   /** ZIP codes or places it serves. */
   area: string[];
+  /** A profile's job and employer: "Master plumber · Hatzel & Sons Plumbing". */
+  role?: string;
+  /** A profile's credentials, by name and by category ("Licensed"). */
+  credentials?: string[];
+  /** Where a profile's subject trained. */
+  alumni?: string[];
+  /** What a profile's subject belongs to. */
+  memberOf?: string[];
 }
 
 const str = (v: unknown): string => (v == null ? '' : String(Array.isArray(v) ? v[0] : v)).trim();
@@ -269,11 +277,15 @@ export function recordFacts(entity: Obj, now: Date = visitorNow()): RecordFacts 
 export function factLines(f: RecordFacts): string[] {
   const lines: string[] = [];
   if (f.type) lines.push(f.type);
+  if (f.role) lines.push(f.role);
   if (f.status) lines.push(f.status.label);
   if (f.rating !== undefined) lines.push(`Rated ${f.rating}${f.reviewCount !== undefined ? ` from ${f.reviewCount} reviews` : ''}`);
   if (f.since) lines.push(`In business since ${f.since}`);
   if (f.services.length) lines.push(`Services: ${f.services.map((s) => (s.description ? `${s.name} (${s.description})` : s.name)).join('; ')}`);
   if (f.knows.length) lines.push(`Specializes in: ${f.knows.join(', ')}`);
+  if (f.credentials?.length) lines.push(`Credentials: ${f.credentials.join(', ')}`);
+  if (f.alumni?.length) lines.push(`Trained at: ${f.alumni.join(', ')}`);
+  if (f.memberOf?.length) lines.push(`Member of: ${f.memberOf.join(', ')}`);
   if (f.description) lines.push(f.description);
   for (const r of f.reviews.slice(0, 2)) lines.push(`Review: "${r.text}"${r.author ? ` (${r.author})` : ''}`);
   if (f.area.length) lines.push(`Serves: ${f.area.join(', ')}`);

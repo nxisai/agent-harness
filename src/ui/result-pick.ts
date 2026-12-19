@@ -12,7 +12,8 @@
  *
  * @module
  */
-import { telHref, type Archetype, type MediaKind } from '../harness/entity.js';
+import { telHref, type Archetype, type MediaKind, type ProfileShape } from '../harness/entity.js';
+import type { ProfileIcon } from '../harness/profile.js';
 import type { ResultPick } from '../harness/recommend.js';
 import type { CardButton, CardCtas } from '../harness/cta.js';
 import { mediaLine, seriesHeadings, SERIES_PARTS_SHOWN, type MediaRow, type SeriesCard } from '../harness/media.js';
@@ -63,6 +64,17 @@ export interface AnswerCard {
   figure?: FigureModel;
   /** An event: drawn by {@link AnswerHandlers.events} when given, else as any other card. */
   event?: EventCard;
+  /** A profile (`profiles="cards"`): a round tile for a person, a square with soft corners for an organization, the person
+   * outline for a page that names no one. */
+  shape?: ProfileShape;
+  /** A profile's credential, by its category: "Licensed", "Certified". Drawn with a check badge on the meta line. */
+  credential?: string;
+  /** "12 years with the team". */
+  tenure?: string;
+  /** Each fact's icon, in the order of `facts`, drawn in place of its bullet. */
+  icons?: ProfileIcon[];
+  /** Where else a profile is: https addresses, drawn as chips with their host name. */
+  links?: string[];
 }
 
 /** How events draw: `ui/event-cards.ts`, loaded with the first result that is one. */
@@ -150,7 +162,16 @@ function avatar(name: string, size: 'lg' | 'sm'): HTMLElement {
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const ICONS: Record<'play' | 'pause' | 'lock' | 'mic' | 'image', { fill?: boolean; rect?: number[]; d: string[] }> = {
+type IconName = 'play' | 'pause' | 'lock' | 'mic' | 'image' | ProfileIcon | 'link';
+/** A line icon's drawing. `hero`: a Heroicons outline icon, drawn at its own 1.5 stroke. */
+export interface IconSpec {
+  fill?: boolean;
+  hero?: boolean;
+  rect?: number[];
+  d: string[];
+}
+/** The icons every card may draw; a profile's join them with the profile cards' chunk ({@link addIcons}). */
+const ICONS: Partial<Record<IconName, IconSpec>> = {
   play: { fill: true, d: ['M7 4v16l13-8z'] },
   pause: { fill: true, d: ['M6 4h4v16H6zM14 4h4v16h-4z'] },
   image: { rect: [3, 3, 18, 18, 2], d: ['M21 15l-5-5L5 21', 'M8.5 7.5a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3z'] },
@@ -158,16 +179,19 @@ const ICONS: Record<'play' | 'pause' | 'lock' | 'mic' | 'image', { fill?: boolea
   mic: { d: ['M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z', 'M19 10v2a7 7 0 0 1-14 0v-2', 'M12 19v4'] },
 };
 
-/** A line icon, drawn inline: the play mark, a lock, a microphone. */
-function icon(name: keyof typeof ICONS, size: number): SVGElement {
-  const spec = ICONS[name];
+/** More icons, drawn from then on: a lazy chunk's own. */
+export const addIcons = (more: Partial<Record<IconName, IconSpec>>): void => void Object.assign(ICONS, more);
+
+/** A line icon, drawn inline: the play mark, a lock, a microphone. One not loaded yet draws empty. */
+function icon(name: IconName, size: number): SVGElement {
+  const spec = ICONS[name] ?? { d: [] };
   const set = <E extends Element>(el: E, attrs: Record<string, string | number>): E => {
     for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
     return el;
   };
   const svg = set(document.createElementNS(SVG_NS, 'svg'), {
     width: size, height: size, viewBox: '0 0 24 24', 'aria-hidden': 'true', fill: spec.fill ? 'currentColor' : 'none',
-    stroke: spec.fill ? 'none' : 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+    stroke: spec.fill ? 'none' : 'currentColor', 'stroke-width': spec.hero ? 1.5 : 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
   });
   if (spec.rect) {
     const [x, y, width, height, rx] = spec.rect;
@@ -178,7 +202,7 @@ function icon(name: keyof typeof ICONS, size: number): SVGElement {
 }
 
 /** The mark a kind of media wears on its tile: a microphone for audio, the play mark for video, a picture. */
-const KIND_ICON: Record<MediaKind, keyof typeof ICONS> = { audio: 'mic', video: 'play', image: 'image' };
+const KIND_ICON: Record<MediaKind, IconName> = { audio: 'mic', video: 'play', image: 'image' };
 
 /**
  * A picture standing in for a tile. Decorative (`alt=""`): the name beside it says what it is. A picture that fails
@@ -215,9 +239,24 @@ const isMedia = (c: AnswerCard): boolean => !!(c.media || c.series);
 const tile = (c: AnswerCard, size: 'lg' | 'sm'): HTMLElement =>
   isMedia(c) || c.archetype === 'media'
     ? artTile(c.media?.series ?? c.title, size, c.image ?? c.series?.art, c.kind)
+    : c.shape
+    ? profileTile(c, size)
     : c.image
     ? tileImage(c.image, `ra-avatar ${size}`, () => avatar(c.title, size))
     : avatar(c.title, size);
+
+/** A profile's tile: their photo (https only) else their initials, round for a person; the person outline on a
+ * plain tile for a page that names no one, whose title's initials would spell nothing. */
+function profileTile(c: AnswerCard, size: 'lg' | 'sm'): HTMLElement {
+  if (c.shape === 'page') {
+    const el = h('span', { class: `ra-avatar ${size} ra-nobody`, 'aria-hidden': 'true' });
+    el.append(icon('user', size === 'lg' ? 22 : 17));
+    return el;
+  }
+  const round = (el: HTMLElement) => (c.shape === 'person' && el.classList.add('round'), el);
+  const initials = () => round(avatar(c.title, size));
+  return c.image ? round(tileImage(c.image, `ra-avatar ${size}`, initials)) : initials();
+}
 
 /**
  * A picture at its own proportions, its space kept before it loads (its `width` and `height`, and the same as
@@ -336,7 +375,8 @@ function ctaButton(b: CardButton, name: string, handlers: AnswerHandlers, cls = 
 
 /** The name, the line under it, and the meta line. */
 function who(c: AnswerCard, tag: 'div' | 'span'): HTMLElement {
-  return h(tag, { class: 'ra-who' }, h('strong', {}, c.title), c.byline ? h('span', { class: 'ra-byline' }, c.byline) : null, meta(c));
+  // A profile's line (job and employer) wraps rather than lose the employer to an ellipsis.
+  return h(tag, { class: 'ra-who' }, h('strong', {}, c.title), c.byline ? h('span', { class: c.shape ? 'ra-byline ra-wrap' : 'ra-byline' }, c.byline) : null, meta(c));
 }
 
 /** "★ 4.7 (412) · Open now · 24/7 · Free preview". */
@@ -354,7 +394,62 @@ function meta(c: AnswerCard): HTMLElement {
     if (line.childNodes.length) line.append(' · ');
     line.append(h('span', { class: 'ra-badge' }, c.badge));
   }
+  // A profile's credential is the site's own claim, worded by its category: never "Verified".
+  if (c.credential) {
+    if (line.childNodes.length) line.append(' · ');
+    line.append(h('span', { class: 'ra-cred' }, icon('badge', 14), c.credential));
+  }
+  if (c.tenure) {
+    if (line.childNodes.length) line.append(' · ');
+    line.append(h('span', { class: 'ra-faint' }, c.tenure));
+  }
   return line;
+}
+
+/** Reasons, each with a tick when the agent recommended them and could back them, else a bullet. */
+function reasonList(lines: string[], ticked: boolean): HTMLElement {
+  const ul = h('ul', { class: `ra-reasons ${ticked ? 'ticked' : ''}` });
+  lines.forEach((l) => ul.append(h('li', {}, h('span', { class: 'ra-mark', 'aria-hidden': 'true' }, ticked ? '✓' : '•'), h('span', {}, l))));
+  return ul;
+}
+
+/** A card's facts: a profile's each with its icon (what they do, a credential, schooling, a membership), others
+ * with a bullet. */
+function factList(c: AnswerCard): HTMLElement {
+  if (!c.icons?.length) return reasonList(c.facts, false);
+  const ul = h('ul', { class: 'ra-reasons ra-iconic' });
+  c.facts.forEach((l, i) => {
+    const name = c.icons![i];
+    const mark = h('span', { class: 'ra-mark', 'aria-hidden': 'true' }, name && ICONS[name] ? icon(name, 16) : '•');
+    ul.append(h('li', {}, mark, h('span', {}, l)));
+  });
+  return ul;
+}
+
+/** An address's host as a person reads it: "linkedin.com". */
+const hostOf = (url: string): string => {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return url;
+  }
+};
+
+/**
+ * Where else a profile is: up to three chips, each its host name and a link icon, opening in a new tab with no
+ * opener and no referrer, past the guardrails' navigation check. No brand marks, so a link can't pass for a
+ * verified account.
+ */
+function linkChips(c: AnswerCard, handlers: AnswerHandlers): HTMLElement | null {
+  const urls = (c.links ?? []).filter((u) => /^https:\/\//i.test(u)).slice(0, 3);
+  if (!urls.length) return null;
+  const row = h('div', { class: 'ra-chips' });
+  for (const url of urls) {
+    const a = h('a', { class: 'ra-chip', href: url, target: '_blank', rel: 'noopener noreferrer' }, icon('link', 13), hostOf(url));
+    a.addEventListener('click', (e) => e.defaultPrevented || refused(e, url, handlers));
+    row.append(a);
+  }
+  return row;
 }
 
 /**
@@ -441,10 +536,10 @@ export function resultsAnswer(cards: AnswerCard[], pick: ResultPick | undefined,
     // Ticks only for what the agent recommended, and could back from the record.
     const lines = mine ? valid.reasons : c.facts;
     if (lines.length) {
-      const ul = h('ul', { class: `ra-reasons ${mine ? 'ticked' : ''}` });
-      lines.forEach((l) => ul.append(h('li', {}, h('span', { class: 'ra-mark', 'aria-hidden': 'true' }, mine ? '✓' : '•'), h('span', {}, l))));
-      box.append(ul);
+      box.append(mine ? reasonList(lines, true) : factList(c));
     }
+    const chips = linkChips(c, handlers);
+    if (chips) box.append(chips);
     // An event's card carries its own buttons.
     if (!ev) box.append(actions(c, handlers, true));
 
@@ -712,11 +807,9 @@ function list(cards: AnswerCard[], handlers: AnswerHandlers, open: number | null
       item.append(row);
       if (expanded) {
         const more = h('div', { class: 'ra-more', id });
-        if (c.facts.length) {
-          const ul = h('ul', { class: 'ra-reasons' });
-          c.facts.forEach((f) => ul.append(h('li', {}, h('span', { class: 'ra-mark', 'aria-hidden': 'true' }, '•'), h('span', {}, f))));
-          more.append(ul);
-        }
+        if (c.facts.length) more.append(factList(c));
+        const chips = linkChips(c, handlers);
+        if (chips) more.append(chips);
         more.append(actions(c, handlers, false));
         item.append(more);
       }
@@ -823,6 +916,16 @@ export const RESULTS_ANSWER_CSS = `
       .ra-parts .ra-mrow + .ra-mrow { border-top: 1px solid var(--border); }
       .ra-textbtn { min-height: 38px; }
       img.ra-avatar { object-fit: cover; padding: 0; }
+      .ra-avatar.round { border-radius: 50%; }
+      .ra-byline.ra-wrap { white-space: normal; }
+      .ra-nobody { background: var(--surface); color: var(--ink-3); border: 1px solid var(--border); box-sizing: border-box; }
+      .ra-cred { display: inline-flex; align-items: center; gap: 3px; color: var(--green-strong); font-weight: 600; vertical-align: bottom; }
+      .ra-iconic .ra-mark { color: var(--ink-3); }
+      .ra-iconic li > span:last-child { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+      .ra-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+      .ra-chip { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--bg); color: var(--ink-2); font-size: 12.5px; text-decoration: none; }
+      .ra-chip:hover { border-color: var(--border-strong); color: var(--ink); }
+      .ra-chip:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
       .ra-figcard { display: flex; flex-direction: column; gap: 10px; }
       .ra-figitem { padding: 12px; }
       .ra-figure { margin: 0; display: flex; flex-direction: column; gap: 8px; }

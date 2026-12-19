@@ -263,6 +263,51 @@ export function entityLabel(record: Obj): string {
   );
 }
 
+/** How a profile card draws its tile: round for a person, a square with soft corners for an organization, and the person
+ * outline for a profile page that names nobody. */
+export type ProfileShape = 'person' | 'org' | 'page';
+
+/** What a profile is about: the person or organization it draws, and the page that wraps it, when one does. */
+export interface ProfileSubject {
+  subject: Obj;
+  shape: ProfileShape;
+  page?: Obj;
+}
+
+const isPageType = (t: string): boolean => /Page$/.test(t);
+const isPerson = (o: Obj): boolean => typesOf(o).some((t) => t === 'Person' || t === 'Patient');
+/** An organization: a business or any other organization the spec draws as one, never a page or a person. */
+const isOrg = (o: Obj): boolean => {
+  if (isPerson(o) || typesOf(o).some(isPageType)) return false;
+  const arch = archetype(o);
+  return arch === 'profile' || arch === 'place';
+};
+
+/**
+ * What a profile is about. A ProfilePage (or any page whose `mainEntity` is a Person or an Organization) is about
+ * its first Person `mainEntity`, else its first Organization, inline or found in `index` by `@id`; a subject with no
+ * name does not count. A ProfilePage about no one is drawn as the page. A Person or Organization record is its own
+ * subject. Anything else is no profile: undefined.
+ *
+ * @param index - The other records the subject may be found among, by `@id` (see {@link idIndex}).
+ */
+export function profileSubject(record: Obj, index?: ReadonlyMap<string, Obj>): ProfileSubject | undefined {
+  const types = typesOf(record);
+  if (!types.some(isPageType)) {
+    if (isPerson(record)) return { subject: record, shape: 'person' };
+    return archetype(record) === 'profile' && isOrg(record) ? { subject: record, shape: 'org' } : undefined;
+  }
+  const mains = list(prop(record, 'mainEntity'))
+    .map((m) => (isRef(m) && index ? index.get(m['@id']) ?? m : m))
+    .filter(isObj)
+    .filter((m) => !isRef(m) && str(prop(m, 'name')));
+  const person = mains.find(isPerson);
+  const org = person ? undefined : mains.find(isOrg);
+  if (person) return { subject: person, shape: 'person', page: record };
+  if (org) return { subject: org, shape: 'org', page: record };
+  return types.includes('ProfilePage') ? { subject: record, shape: 'page', page: record } : undefined;
+}
+
 /** A paywall section in Google's markup (a WebPageElement named by its CSS selector), as against a part that is a
  * work of its own, such as a series' episode. */
 const isSection = (p: Obj): boolean => short(first(p['@type'])) === 'WebPageElement' || prop(p, 'cssSelector') !== undefined;

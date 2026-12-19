@@ -25,6 +25,9 @@
 //   - a handoff target's step surfaces (`src/ui/surfaces.ts` with the steps catalog, `src/a2ui/steps*.ts`) are
 //     never in the ui page-load graph: they load with a dynamic `import()` with the first reply that has one, and
 //     their chunk stays under `surfaces.maxBytes`;
+//   - profile cards (`src/ui/profile-cards.ts` with the profile model, `src/harness/profile.ts`) are never in the ui
+//     page-load graph: they load with a dynamic `import()` when the element has `profiles="cards"`, and their chunk
+//     stays under `profiles.maxBytes`;
 //   - every other lazy chunk stays under `lazyChunk.maxBytes`.
 //
 // With `--cdn`, the same checks run on the CDN build itself (scripts/build-cdn.mjs, `dist-cdn/`), file for file, plus
@@ -56,6 +59,7 @@ const isGuardrails = (input) => /(^|\/)dist\/guardrails\//.test(input);
 const isHls = (input) => /node_modules\/hls\.js\//.test(input);
 const isAjv = (input) => /node_modules\/ajv(-formats)?\//.test(input);
 const isEvents = (input) => /(^|\/)dist\/(ui\/event-cards|harness\/happening|a2ui\/events)\.js$/.test(input);
+const isProfiles = (input) => /(^|\/)dist\/(ui\/profile-cards|harness\/profile)\.js$/.test(input);
 const isSurfaces = (input) => /(^|\/)dist\/(ui\/surfaces|a2ui\/steps|a2ui\/steps-catalog)\.js$/.test(input);
 
 /**
@@ -142,6 +146,8 @@ const guardrails = ui.lazy.find((c) => c.inputs.some((i) => /dist\/guardrails\/i
 const remote = ui.lazy.find((c) => c.inputs.some((i) => /dist\/guardrails\/remote\.js$/.test(i)));
 // The event cards' chunk.
 const events = ui.lazy.find((c) => c.inputs.some((i) => /dist\/ui\/event-cards\.js$/.test(i)));
+// The profile cards' chunk.
+const profiles = ui.lazy.find((c) => c.inputs.some((i) => /dist\/ui\/profile-cards\.js$/.test(i)));
 // A handoff target's step surfaces' chunk.
 const surfaces = ui.lazy.find((c) => c.inputs.some((i) => /dist\/ui\/surfaces\.js$/.test(i)));
 
@@ -175,6 +181,11 @@ if (eagerEvents.length) failures.push(`the event cards are in the ui page-load g
 if (events && events.gzip > BUDGET.events.maxBytes) {
   failures.push(`the event cards chunk is ${kb(events.gzip)} gzip, over its budget of ${kb(BUDGET.events.maxBytes)}`);
 }
+const eagerProfiles = ui.initial.inputs.filter(isProfiles);
+if (eagerProfiles.length) failures.push(`the profile cards are in the ui page-load graph (imported statically): ${eagerProfiles.join(', ')}`);
+if (profiles && profiles.gzip > BUDGET.profiles.maxBytes) {
+  failures.push(`the profile cards chunk is ${kb(profiles.gzip)} gzip, over its budget of ${kb(BUDGET.profiles.maxBytes)}`);
+}
 const eagerSurfaces = ui.initial.inputs.filter(isSurfaces);
 if (eagerSurfaces.length) failures.push(`the step surfaces are in the ui page-load graph (imported statically): ${eagerSurfaces.join(', ')}`);
 if (surfaces && surfaces.gzip > BUDGET.surfaces.maxBytes) {
@@ -186,7 +197,7 @@ if (media && media.gzip > BUDGET.media.maxBytes) {
 /** A chunk's name for the report: its path in the CDN build, or its file name in a scratch build. */
 const label = (k) => (cdn ? relative(ROOT, join(ROOT, k)) : k.split('/').pop());
 // Every other lazy chunk (sources, feedback, and whatever splitting shares between them).
-const budgeted = new Set([media, guardrails, remote, events, surfaces].filter(Boolean).map((c) => c.chunk));
+const budgeted = new Set([media, guardrails, remote, events, surfaces, profiles].filter(Boolean).map((c) => c.chunk));
 const others = ui.lazy.filter((c) => !budgeted.has(c.chunk));
 for (const c of others) {
   if (c.gzip > BUDGET.lazyChunk.maxBytes) {
@@ -213,6 +224,7 @@ const report = {
   guardrailsRemote: remote ? { gzip: remote.gzip, raw: remote.raw, limit: BUDGET.guardrailsRemote.maxBytes, chunk: relative(ROOT, remote.chunk) } : null,
   events: events ? { gzip: events.gzip, raw: events.raw, limit: BUDGET.events.maxBytes, chunk: label(events.chunk) } : null,
   surfaces: surfaces ? { gzip: surfaces.gzip, raw: surfaces.raw, limit: BUDGET.surfaces.maxBytes, chunk: label(surfaces.chunk) } : null,
+  profiles: profiles ? { gzip: profiles.gzip, raw: profiles.raw, limit: BUDGET.profiles.maxBytes, chunk: label(profiles.chunk) } : null,
   lazyChunks: ui.lazy.length,
   otherLazy: others.map((c) => ({ gzip: c.gzip, raw: c.raw, limit: BUDGET.lazyChunk.maxBytes, chunk: label(c.chunk) })),
   ...(cdn ? { build: 'cdn', proxy } : { build: 'measured' }),
@@ -241,6 +253,9 @@ if (asJson) {
   console.log(surfaces
     ? `step surfaces chunk  ${kb(surfaces.gzip)} gzip (${kb(surfaces.raw)} raw); limit ${kb(BUDGET.surfaces.maxBytes)}; loads with the first step surface`
     : 'step surfaces chunk  none');
+  console.log(profiles
+    ? `profile cards chunk  ${kb(profiles.gzip)} gzip (${kb(profiles.raw)} raw); limit ${kb(BUDGET.profiles.maxBytes)}; loads with profiles="cards"`
+    : 'profile cards chunk  none');
   for (const c of others) console.log(`lazy chunk           ${kb(c.gzip)} gzip (${kb(c.raw)} raw); limit ${kb(BUDGET.lazyChunk.maxBytes)}; ${label(c.chunk)}`);
   if (proxy) console.log(`cdn proxy.js         ${kb(proxy.gzip)} gzip (${kb(proxy.raw)} raw); limit ${kb(proxy.limit)}`);
   if (cdn) console.log(`(measured: the CDN build, entry ${label(ui.entry)})`);

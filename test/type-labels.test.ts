@@ -51,6 +51,45 @@ describe('type labels', () => {
   });
 });
 
+describe('team profiles (profiles="cards")', () => {
+  const page = (mainEntity: unknown) => ({ '@type': 'ProfilePage', name: 'About | Copperline', mainEntity });
+  const on = { profiles: true };
+
+  it('a ProfilePage about a person on the team is tagged "Team" and kept; with the flag off it stays plumbing', () => {
+    for (const k of ['jobTitle', 'worksFor', 'knowsAbout']) {
+      const r = page({ '@type': 'Person', name: 'Dana Kim', [k]: 'Plumbing' });
+      expect(typeTag(r, on), k).toBe('Team');
+      expect(isTechnicalRecord(r, on), k).toBe(false);
+      expect(typeTag(r), k).toBeUndefined();
+      expect(isTechnicalRecord(r), k).toBe(true);
+    }
+  });
+
+  it("a ProfilePage about an organization wears the organization's tag", () => {
+    expect(typeTag(page({ '@type': 'Plumber', name: 'Copperline' }), on)).toBe('Plumber');
+    expect(typeTag(page({ '@type': 'Organization', name: 'Copperline' }), on)).toBe('Organization');
+  });
+
+  it("looks a subject given by @id up in the result's other records", () => {
+    const person = { '@id': 'https://x.example/#dana', '@type': 'Person', name: 'Dana', jobTitle: 'Plumber' };
+    const index = new Map([[person['@id'], person]]);
+    expect(typeTag(page({ '@id': person['@id'] }), { profiles: true, index })).toBe('Team');
+    expect(typeTag(page({ '@id': person['@id'] }), on)).toBeUndefined();
+  });
+
+  it("other ProfilePages stay plumbing: a member's or an author's page, or one that names no one", () => {
+    expect(isTechnicalRecord(page({ '@type': 'Person', name: 'forum_user_42' }), on)).toBe(true);
+    expect(isTechnicalRecord(page({ '@type': 'Person', name: 'Lee', description: 'Writes about tools.' }), on)).toBe(true);
+    expect(isTechnicalRecord(page(undefined), on)).toBe(true);
+  });
+
+  it('a Person with only knowsAbout is on the team with the flag, and not without it', () => {
+    const r = { '@type': 'Person', name: 'Dana', knowsAbout: ['Repiping'] };
+    expect(typeTag(r, on)).toBe('Team');
+    expect(typeTag(r)).toBeUndefined();
+  });
+});
+
 describe('in the element', () => {
   const agent = (): any => {
     vi.spyOn(window, 'fetch').mockImplementation(async () => new Response('{}'));

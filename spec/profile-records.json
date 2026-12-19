@@ -1,0 +1,197 @@
+{
+  "version": 1,
+  "about": "Shared test records for profile cards: ProfilePage and Person records and the business they belong to, each case with the card parts every renderer draws the same way (name, shape, the line under the name, the credential word, and where a case gives it the membership line). Sample data; the business and its people are fictional. Renderers copy this file verbatim and check that their copy matches.",
+  "now": "2026-12-18T12:00:00Z",
+  "business": {
+    "@id": "https://copperline.example/#business",
+    "@type": "Plumber",
+    "name": "Copperline Home Services",
+    "url": "https://copperline.example/",
+    "telephone": "(503) 555-0142",
+    "address": { "@type": "PostalAddress", "streetAddress": "1200 SE Water Ave", "addressLocality": "Portland", "addressRegion": "OR" },
+    "potentialAction": [
+      {
+        "@type": "ScheduleAction",
+        "name": "Book an appointment",
+        "nxis:input": [
+          { "@type": "PropertyValueSpecification", "valueName": "preferred_date", "nxis:valueType": "date" },
+          { "@type": "PropertyValueSpecification", "valueName": "notes", "nxis:valueType": "string" }
+        ]
+      },
+      { "@type": "AskAction", "name": "Ask a question" }
+    ]
+  },
+  "cases": [
+    {
+      "id": "person-everything",
+      "about": "A Person with everything the card reads: job, employer in a role with a start date, topics, a license, schooling, a membership, an https photo and three other places.",
+      "record": {
+        "@id": "https://copperline.example/team/dana-kim#page",
+        "@type": "ProfilePage",
+        "name": "About Dana Kim | Copperline Home Services",
+        "url": "https://copperline.example/team/dana-kim",
+        "dateModified": "2026-11-20",
+        "mainEntity": {
+          "@id": "https://copperline.example/team/dana-kim#person",
+          "@type": "Person",
+          "name": "Dana Kim",
+          "givenName": "Dana",
+          "jobTitle": "Master plumber",
+          "image": "https://copperline.example/team/dana-kim.jpg",
+          "description": "Dana has led Copperline's water heater crew since 2014.",
+          "worksFor": {
+            "@type": "OrganizationRole",
+            "startDate": "2014-03-01",
+            "worksFor": { "@id": "https://copperline.example/#business", "@type": "Organization", "name": "Copperline Home Services" }
+          },
+          "knowsAbout": ["Tankless water heaters", "Repiping", "Gas lines", "Water softeners", "Sump pumps"],
+          "hasCredential": [{ "@type": "EducationalOccupationalCredential", "name": "Master Plumber License, State of Oregon", "credentialCategory": "license" }],
+          "alumniOf": { "@type": "EducationalOrganization", "name": "Portland Community College" },
+          "memberOf": [{ "@type": "Organization", "name": "Copperline Home Services" }, { "@type": "Organization", "name": "Oregon Plumbing Contractors Association" }],
+          "sameAs": ["https://www.linkedin.com/in/dana-kim-example", "https://www.angi.com/companylist/us/or/portland/copperline.htm", "http://insecure.example/dana", "https://www.yelp.com/biz/copperline-example", "https://nextdoor.com/pages/copperline-example"]
+        }
+      },
+      "expect": { "name": "Dana Kim", "shape": "person", "line": "Master plumber · Copperline Home Services", "credential": "Licensed" }
+    },
+    {
+      "id": "person-name-only",
+      "about": "A Person with nothing but a name.",
+      "record": {
+        "@id": "https://copperline.example/team/sam#page",
+        "@type": "ProfilePage",
+        "name": "Sam | Copperline Home Services",
+        "url": "https://copperline.example/team/sam",
+        "mainEntity": { "@type": "Person", "name": "Sam Ortiz" }
+      },
+      "expect": { "name": "Sam Ortiz", "shape": "person", "line": null, "credential": null }
+    },
+    {
+      "id": "organization",
+      "about": "An About page whose mainEntity is the business, as autofill writes it (type Organization): the type and town come from the site's business record of the same @id.",
+      "record": {
+        "@id": "https://copperline.example/about#page",
+        "@type": "ProfilePage",
+        "name": "About us | Copperline Home Services",
+        "url": "https://copperline.example/about",
+        "mainEntity": {
+          "@id": "https://copperline.example/#business",
+          "@type": "Organization",
+          "name": "Copperline Home Services",
+          "logo": "https://copperline.example/logo.png",
+          "knowsAbout": ["Water heaters", "Repiping", "Heat pumps", "Furnace tune-ups"],
+          "hasCredential": { "@type": "EducationalOccupationalCredential", "name": "Oregon Construction Contractors Board license", "credentialCategory": "license" },
+          "sameAs": ["https://www.angi.com/companylist/us/or/portland/copperline.htm", "https://nextdoor.com/pages/copperline-example"]
+        }
+      },
+      "expect": { "name": "Copperline Home Services", "shape": "org", "line": "Plumber · Portland", "credential": "Licensed" }
+    },
+    {
+      "id": "no-main-entity",
+      "about": "A ProfilePage that names no one: drawn as the page, its site suffix taken off.",
+      "record": {
+        "@id": "https://copperline.example/team/coordinator#page",
+        "@type": "ProfilePage",
+        "name": "Meet our service coordinator | Copperline Home Services",
+        "url": "https://copperline.example/team/coordinator",
+        "description": "Priya keeps the schedule running and answers most calls. She can move a visit, start a maintenance plan or look up a warranty for any appliance we have installed in the last ten years."
+      },
+      "expect": { "name": "Meet our service coordinator", "shape": "page", "line": "Profile page", "credential": null }
+    },
+    {
+      "id": "id-only-main-entity",
+      "about": "A mainEntity given only by @id, not among the results: drawn as the page.",
+      "record": {
+        "@id": "https://copperline.example/team/marcus#page",
+        "@type": "ProfilePage",
+        "name": "Marcus Reyes - Copperline Home Services",
+        "url": "https://copperline.example/team/marcus",
+        "mainEntity": { "@id": "https://copperline.example/team/marcus#person" }
+      },
+      "expect": { "name": "Marcus Reyes", "shape": "page", "line": "Profile page", "credential": null }
+    },
+    {
+      "id": "two-subjects",
+      "about": "Several mainEntity values: the first Person wins over an Organization listed before it.",
+      "record": {
+        "@id": "https://copperline.example/team/marcus-hvac#page",
+        "@type": "ProfilePage",
+        "name": "HVAC team | Copperline Home Services",
+        "url": "https://copperline.example/team/marcus-hvac",
+        "mainEntity": [
+          { "@type": "Organization", "name": "Copperline Home Services" },
+          { "@type": "Person", "name": "Marcus Reyes", "jobTitle": "HVAC technician", "worksFor": { "@type": "Organization", "name": "Copperline Home Services" }, "hasCredential": { "@type": "EducationalOccupationalCredential", "name": "EPA Section 608 Universal", "credentialCategory": "certification" } },
+          { "@type": "Person", "name": "Ana Lucero", "jobTitle": "Apprentice" }
+        ]
+      },
+      "expect": { "name": "Marcus Reyes", "shape": "person", "line": "HVAC technician · Copperline Home Services", "credential": "Certified" }
+    },
+    {
+      "id": "http-image",
+      "about": "A photo that is not https: initials instead.",
+      "record": {
+        "@id": "https://copperline.example/team/priya#page",
+        "@type": "ProfilePage",
+        "name": "Priya Shah | Copperline Home Services",
+        "url": "https://copperline.example/team/priya",
+        "mainEntity": { "@type": "Person", "name": "Priya Shah", "jobTitle": "Service coordinator", "image": "http://copperline.example/team/priya.jpg", "knowsAbout": ["Scheduling", "Maintenance plans", "Warranty claims"] }
+      },
+      "expect": { "name": "Priya Shah", "shape": "person", "line": "Service coordinator", "credential": null }
+    },
+    {
+      "id": "ungrounded-removed",
+      "about": "As autofill leaves a profile after dropping the job title, employer, topics and credential the page did not show: a name, a description and other places.",
+      "record": {
+        "@id": "https://copperline.example/team/lee#page",
+        "@type": "ProfilePage",
+        "name": "Lee Park | Copperline Home Services",
+        "url": "https://copperline.example/team/lee",
+        "mainEntity": { "@type": "Person", "name": "Lee Park", "description": "Lee joined the team this year.", "sameAs": "https://www.linkedin.com/in/lee-park-example" }
+      },
+      "expect": { "name": "Lee Park", "shape": "person", "line": null, "credential": null }
+    },
+    {
+      "id": "person-affiliation-employer",
+      "about": "A Person record with its employer in affiliation, no worksFor, and the employer listed again as a membership: the affiliation is the employer, and the membership that names it is not shown. \"member\" is the membership line's text, or null when there is none.",
+      "record": {
+        "@id": "https://copperline.example/team/lee-haddad#person",
+        "@type": "Person",
+        "name": "Lee Haddad",
+        "jobTitle": "Senior service technician",
+        "affiliation": { "@type": "Organization", "name": "Copperline Home Services" },
+        "memberOf": [{ "@type": "Organization", "name": "Air Quality Technicians Guild" }, { "@type": "Organization", "name": "Copperline Home Services" }]
+      },
+      "expect": { "name": "Lee Haddad", "shape": "person", "line": "Senior service technician · Copperline Home Services", "credential": null, "member": "Air Quality Technicians Guild" }
+    },
+    {
+      "id": "person-affiliation-school",
+      "about": "A Person whose only affiliation is a school: a school is never the employer.",
+      "record": {
+        "@id": "https://copperline.example/team/jo-reed#person",
+        "@type": "Person",
+        "name": "Jo Reed",
+        "jobTitle": "Apprentice plumber",
+        "affiliation": { "@type": "CollegeOrUniversity", "name": "Portland Community College" }
+      },
+      "expect": { "name": "Jo Reed", "shape": "person", "line": "Apprentice plumber", "credential": null, "member": null }
+    },
+    {
+      "id": "person-works-for-over-affiliation",
+      "about": "worksFor comes before affiliation. A membership that names the employer, in any case, is not shown; one that names an affiliation is.",
+      "record": {
+        "@id": "https://copperline.example/team/rosa-diaz#page",
+        "@type": "ProfilePage",
+        "name": "Rosa Diaz | Copperline Home Services",
+        "url": "https://copperline.example/team/rosa-diaz",
+        "mainEntity": {
+          "@type": "Person",
+          "name": "Rosa Diaz",
+          "jobTitle": "Journeyman plumber",
+          "worksFor": { "@type": "OrganizationRole", "name": "Copperline Home Services", "worksFor": { "@type": "Organization", "name": "Copperline Home Services" } },
+          "affiliation": { "@type": "Organization", "name": "Oregon Plumbing Contractors Association" },
+          "memberOf": [{ "@type": "Organization", "name": "copperline home services" }, { "@type": "Organization", "name": "Oregon Plumbing Contractors Association" }]
+        }
+      },
+      "expect": { "name": "Rosa Diaz", "shape": "person", "line": "Journeyman plumber · Copperline Home Services", "credential": null, "member": "Oregon Plumbing Contractors Association" }
+    }
+  ]
+}
